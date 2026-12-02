@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="skyBg" cx="50%" cy="46%" r="68%">
+      <stop offset="0%" stop-color="#121c3a"/>
+      <stop offset="65%" stop-color="#080d20"/>
+      <stop offset="100%" stop-color="#050814"/>
+    </radialGradient>
+    <radialGradient id="pearlHalo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fffdf4" stop-opacity="1"/>
+      <stop offset="18%" stop-color="#ffefc9" stop-opacity="0.92"/>
+      <stop offset="42%" stop-color="#f5c97a" stop-opacity="0.34"/>
+      <stop offset="72%" stop-color="#a8c3ff" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#050814" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="pearlCore" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="55%" stop-color="#fff4d6"/>
+      <stop offset="100%" stop-color="#f6cc84" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#skyBg)"/>
+  <circle cx="256" cy="256" r="196" fill="url(#pearlHalo)"/>
+  <circle cx="256" cy="256" r="136" fill="none" stroke="#c3d6ff" stroke-opacity="0.22" stroke-width="2.5"/>
+  <circle cx="256" cy="256" r="86" fill="none" stroke="#fae0af" stroke-opacity="0.38" stroke-width="3"/>
+  <circle cx="256" cy="256" r="42" fill="url(#pearlCore)"/>
+  <circle cx="256" cy="256" r="18" fill="#ffffff"/>
+  <circle cx="324" cy="203" r="6" fill="#fff0cc" opacity="0.92"/>
+  <circle cx="188" cy="309" r="4.5" fill="#ffe8bc" opacity="0.72"/>
+  <circle cx="371" cy="328" r="5.5" fill="#bad9ff" opacity="0.82"/>
+  <circle cx="149" cy="172" r="4.5" fill="#d4c6ff" opacity="0.68"/>
+  <circle cx="169" cy="94" r="6.5" fill="#a8d1ff" opacity="0.78"/>
+  <circle cx="430" cy="296" r="5.5" fill="#8de4d8" opacity="0.72"/>
+  <circle cx="184" cy="422" r="6" fill="#f6ad7b" opacity="0.72"/>
+  <circle cx="352" cy="84" r="4.5" fill="#f7d794" opacity="0.64"/>
+</svg>

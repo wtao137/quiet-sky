@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Quiet Sky — Nocturnal Focus Observatory</title>
+  <meta name="description" content="A serene nocturnal focus observatory illuminated by live global human presence. No timers, no tasks — simply doing." />
+  <meta name="theme-color" content="#070b1a" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Quiet Sky" />
+
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Main Nocturnal Starfield Canvas -->
+  <canvas id="sky-canvas" aria-label="Quiet Sky nocturnal starfield"></canvas>
+
+  <!-- Hidden video stream carrier for Canvas-to-Video PiP fallback -->
+  <video id="pip-video" muted playsinline aria-hidden="true"></video>
+
+  <!-- Subtle Floating HUD (fades gently when star is lit and cursor is idle) -->
+  <header class="hud-top" id="hud-top">
+    <div class="source-wrap">
+      <button type="button" class="pill source-pill" id="source-pill" aria-haspopup="listbox" aria-expanded="false" title="Switch presence source">
+        <span class="source-dot" id="source-dot"></span>
+        <span class="source-text" id="source-text">Tuning · Auto Constellation</span>
+        <svg class="chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M4.5 6.25L8 9.75L11.5 6.25" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+
+      <!-- Quick Source Switcher Popover -->
+      <div class="source-popover hidden" id="source-popover" role="listbox" aria-label="Presence data sources">
+        <div class="popover-title">Presence Source</div>
+        <div id="source-popover-list"></div>
+      </div>
+    </div>
+
+    <nav class="hud-actions" aria-label="Observatory controls">
+      <button type="button" class="icon-btn hidden" id="btn-install-hud" title="Install Quiet Sky app" aria-label="Install Quiet Sky app">
+        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <path d="M10 3.5v8.2m0 0l-3-3m3 3l3-3M4.5 14.5v1a1.5 1.5 0 001.5 1.5h8a1.5 1.5 0 001.5-1.5v-1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+
+      <button type="button" class="icon-btn" id="btn-sound" title="Soundscape (M)" aria-label="Toggle soundscape" aria-pressed="false">
+        <svg class="icon-sound-off" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <path d="M9.5 5.2L6 8H3.8a.8.8 0 00-.8.8v2.4a.8.8 0 00.8.8H6l3.5 2.8V5.2z" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"/>
+          <path d="M13 8.2l3.4 3.6m0-3.6L13 11.8" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/>
+        </svg>
+        <svg class="icon-sound-on hidden" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <path d="M9.5 5.2L6 8H3.8a.8.8 0 00-.8.8v2.4a.8.8 0 00.8.8H6l3.5 2.8V5.2z" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"/>
+          <path d="M12.8 7.5a3.6 3.6 0 010 5m2.3-7.2a6.6 6.6 0 010 9.4" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/>
+        </svg>
+      </button>
+
+      <button type="button" class="icon-btn" id="btn-pip" title="Picture-in-Picture (P)" aria-label="Toggle Picture-in-Picture" aria-pressed="false">
+        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <rect x="2.8" y="4.2" width="14.4" height="11.6" rx="2.2" stroke="currentColor" stroke-width="1.45"/>
+          <rect x="9.8" y="9.2" width="5.4" height="4.4" rx="1" fill="currentColor" fill-opacity="0.72"/>
+        </svg>
+      </button>
+
+      <button type="button" class="icon-btn" id="btn-log" title="Observatory Log (L)" aria-label="Open Observatory Log">
+        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <path d="M4.2 15.2V10.5M8 15.2V6.4M11.8 15.2V8.8M15.6 15.2V4.8" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/>
+        </svg>
+      </button>
+
+      <button type="button" class="icon-btn" id="btn-settings" title="Settings (S)" aria-label="Open Settings">
+        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <path d="M3.5 6.2h8.2m3 0h1.8M11.7 6.2a1.5 1.5 0 103 0 1.5 1.5 0 00-3 0zM3.5 13.8h2.6m3 0h7.4M6.1 13.8a1.5 1.5 0 103 0 1.5 1.5 0 00-3 0z" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </nav>
+  </header>
+
+  <!-- Bottom Focus Anchor Controls -->
+  <footer class="hud-bottom" id="hud-bottom">
+    <div class="elapsed-indicator hidden" id="elapsed-indicator" aria-live="polite"></div>
+
+    <button type="button" class="anchor-btn" id="btn-anchor" aria-pressed="false">
+      <span class="anchor-orb"></span>
+      <span class="anchor-label" id="anchor-label">Light Your Star</span>
+    </button>
+
+    <div class="murmur-line hidden" id="murmur-line" aria-live="off"></div>
+  </footer>
+
+  <!-- Toast Notification -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Settings Slide-Over Drawer -->
+  <div class="backdrop hidden" id="settings-backdrop"></div>
+  <aside class="drawer hidden" id="settings-drawer" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="drawer-header">
+      <div>
+        <h2 id="settings-title">Observatory</h2>
+        <p class="drawer-sub">Atmosphere, presence &amp; acoustics</p>
+      </div>
+      <button type="button" class="close-btn" id="btn-close-settings" aria-label="Close settings">&times;</button>
+    </div>
+
+    <div class="drawer-body">
+      <section class="settings-section">
+        <h3>Presence Source</h3>
+        <div class="source-cards" id="settings-source-list"></div>
+
+        <!-- Custom Library URL config -->
+        <div class="custom-config hidden" id="custom-url-panel">
+          <label class="field-label" for="custom-url-input">CORS JSON Endpoint URL</label>
+          <input type="url" id="custom-url-input" class="text-input" placeholder="https://example.org/api/library-occupancy.json" autocomplete="off" />
+
+          <label class="field-label" for="custom-key-input">Occupancy Number Key (optional dot path)</label>
+          <input type="text" id="custom-key-input" class="text-input" placeholder="e.g. occupancy or data.current_count" autocomplete="off" />
+
+          <div class="custom-actions">
+            <button type="button" class="btn-secondary" id="btn-apply-custom">Connect Endpoint</button>
+          </div>
+          <p class="field-hint">Works with any public CORS-enabled library JSON feed or a personal Cloudflare Worker proxy.</p>
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <h3>Sky &amp; Presence</h3>
+        <label class="toggle-row">
+          <div>
+            <div class="toggle-title">Constellation Filaments</div>
+            <div class="toggle-desc">Ultra-faint threads linking nearby active stars</div>
+          </div>
+          <input type="checkbox" id="opt-filaments" class="switch" />
+        </label>
+
+        <label class="toggle-row">
+          <div>
+            <div class="toggle-title">Quiet Murmur</div>
+            <div class="toggle-desc">Subtle single-line whisper of live global activity</div>
+          </div>
+          <input type="checkbox" id="opt-murmur" class="switch" />
+        </label>
+
+        <label class="toggle-row">
+          <div>
+            <div class="toggle-title">Quiet Elapsed Time</div>
+            <div class="toggle-desc">Show a soft minutes-lit note while focusing (hidden by default)</div>
+          </div>
+          <input type="checkbox" id="opt-elapsed" class="switch" />
+        </label>
+      </section>
+
+      <section class="settings-section">
+        <div class="section-head-row">
+          <h3>Web Audio Soundscape</h3>
+          <button type="button" class="btn-chip" id="btn-sound-drawer">Off</button>
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-label">
+            <span>Night Air</span>
+            <span id="val-air">45%</span>
+          </div>
+          <input type="range" id="vol-air" min="0" max="100" value="45" class="slider" />
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-label">
+            <span>Soft Rain</span>
+            <span id="val-rain">25%</span>
+          </div>
+          <input type="range" id="vol-rain" min="0" max="100" value="25" class="slider" />
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-label">
+            <span>Stellar Chimes</span>
+            <span id="val-chimes">20%</span>
+          </div>
+          <input type="range" id="vol-chimes" min="0" max="100" value="20" class="slider" />
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <h3>App Installation (PWA)</h3>
+        <div class="pwa-box" id="pwa-status-box">
+          <p class="pwa-status-text" id="pwa-status-text">Checking installability…</p>
+          <button type="button" class="btn-primary hidden" id="btn-install-drawer">Install Quiet Sky</button>
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <h3>Shortcuts</h3>
+        <div class="shortcuts-grid">
+          <span><kbd>Space</kbd> Light / Rest star</span>
+          <span><kbd>P</kbd> Picture-in-Picture</span>
+          <span><kbd>M</kbd> Toggle soundscape</span>
+          <span><kbd>L</kbd> Observatory Log</span>
+          <span><kbd>S</kbd> Settings</span>
+          <span><kbd>Esc</kbd> Close panels</span>
+        </div>
+      </section>
+    </div>
+  </aside>
+
+  <!-- Observatory Log & Analytics Modal -->
+  <div class="backdrop hidden" id="log-backdrop"></div>
+  <section class="modal hidden" id="log-modal" role="dialog" aria-modal="true" aria-labelledby="log-title">
+    <div class="modal-header">
+      <div>
+        <h2 id="log-title">Observatory Log</h2>
+        <p class="drawer-sub">Hours your star has stayed lit</p>
+      </div>
+      <div class="modal-header-right">
+        <div class="segmented" id="log-tabs" role="tablist" aria-label="Timeframe">
+          <button type="button" class="seg-btn active" data-view="daily" role="tab" aria-selected="true">Daily</button>
+          <button type="button" class="seg-btn" data-view="weekly" role="tab" aria-selected="false">Weekly</button>
+          <button type="button" class="seg-btn" data-view="monthly" role="tab" aria-selected="false">Monthly</button>
+          <button type="button" class="seg-btn" data-view="yearly" role="tab" aria-selected="false">Yearly</button>
+        </div>
+        <button type="button" class="close-btn" id="btn-close-log" aria-label="Close Observatory Log">&times;</button>
+      </div>
+    </div>
+
+    <div class="modal-body">
+      <!-- Period Navigation -->
+      <div class="period-nav">
+        <button type="button" class="btn-nav" id="log-prev" aria-label="Previous period">&lsaquo;</button>
+        <div class="period-label" id="log-period-label">Today</div>
+        <button type="button" class="btn-nav" id="log-next" aria-label="Next period">&rsaquo;</button>
+        <button type="button" class="btn-chip" id="log-today">Today</button>
+      </div>
+
+      <!-- KPI Summary Cards -->
+      <div class="kpi-grid" id="log-kpis"></div>
+
+      <!-- Primary Chart / Calendar / Heatmap Area -->
+      <div class="panel-card" id="log-main-viz"></div>
+
+      <!-- Secondary Panel (Session List in Daily, or 365-Day Heatmap in Yearly) -->
+      <div class="panel-card hidden" id="log-secondary-panel"></div>
+
+      <!-- Deep Insights Row -->
+      <div class="insights-grid">
+        <div class="panel-card" id="insight-circadian"></div>
+        <div class="panel-card" id="insight-depth"></div>
+      </div>
+
+      <!-- Manual Entry & Data Portability -->
+      <div class="panel-card log-tools">
+        <div class="log-tools-head">
+          <h3>Manual Entry &amp; Archive</h3>
+          <div class="export-btns">
+            <button type="button" class="btn-chip" id="btn-export-json">Export JSON</button>
+            <button type="button" class="btn-chip" id="btn-export-csv">Export CSV</button>
+            <label class="btn-chip file-label">
+              Import JSON
+              <input type="file" id="input-import-json" accept="application/json,.json" hidden />
+            </label>
+          </div>
+        </div>
+
+        <form class="manual-form" id="manual-session-form">
+          <div class="form-field">
+            <label for="manual-date">Date</label>
+            <input type="date" id="manual-date" required />
+          </div>
+          <div class="form-field">
+            <label for="manual-start">Start</label>
+            <input type="time" id="manual-start" value="09:00" required />
+          </div>
+          <div class="form-field">
+            <label for="manual-end">Stop</label>
+            <input type="time" id="manual-end" value="10:30" required />
+          </div>
+          <button type="submit" class="btn-secondary">Log Session</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
