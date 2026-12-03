@@ -1,6 +1,6 @@
-/* Quiet Sky — Subpath-Isolated Progressive Web App Service Worker (v4.1) */
+/* Quiet Sky — Subpath-Isolated Progressive Web App Service Worker (v4.2) */
 const CACHE_PREFIX = 'quiet-sky-shell-';
-const CACHE_NAME = `${CACHE_PREFIX}v5`;
+const CACHE_NAME = `${CACHE_PREFIX}v6`;
 const APP_SHELL = [
   './',
   './index.html',

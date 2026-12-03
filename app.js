@@ -5123,6 +5123,41 @@ function initApp() {
     }
   });
 
+  /* -- Window Controls Overlay (Installed Desktop PWA Draggable Titlebar) -- */
+  function syncWindowControlsOverlay() {
+    const rootStyle = document.documentElement.style;
+    const wco = navigator.windowControlsOverlay;
+    const wcoMedia = window.matchMedia && window.matchMedia('(display-mode: window-controls-overlay)').matches;
+    if (wco && wco.visible && typeof wco.getTitlebarAreaRect === 'function') {
+      const rect = wco.getTitlebarAreaRect();
+      const h = Math.max(32, Math.round(rect.height || 36));
+      rootStyle.setProperty('--wco-x', `${Math.max(0, Math.round(rect.x || 0))}px`);
+      rootStyle.setProperty('--wco-w', rect.width > 0 ? `${Math.round(rect.width)}px` : '100%');
+      rootStyle.setProperty('--wco-h', `${h}px`);
+      document.body.classList.add('wco-active');
+    } else if (wcoMedia) {
+      rootStyle.removeProperty('--wco-x');
+      rootStyle.removeProperty('--wco-w');
+      rootStyle.removeProperty('--wco-h');
+      document.body.classList.add('wco-active');
+    } else {
+      rootStyle.setProperty('--wco-x', '0px');
+      rootStyle.setProperty('--wco-w', '100%');
+      rootStyle.setProperty('--wco-h', '0px');
+      document.body.classList.remove('wco-active');
+    }
+  }
+  syncWindowControlsOverlay();
+  if (navigator.windowControlsOverlay && typeof navigator.windowControlsOverlay.addEventListener === 'function') {
+    navigator.windowControlsOverlay.addEventListener('geometrychange', syncWindowControlsOverlay);
+  }
+  if (window.matchMedia) {
+    const wcoMq = window.matchMedia('(display-mode: window-controls-overlay)');
+    if (typeof wcoMq.addEventListener === 'function') {
+      wcoMq.addEventListener('change', syncWindowControlsOverlay);
+    }
+  }
+
   /* -- Bulletproof PWA Registration & Install UI -- */
   const btnInstallHud = document.getElementById('btn-install-hud');
   const btnInstallDrawer = document.getElementById('btn-install-drawer');
