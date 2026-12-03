@@ -226,13 +226,59 @@
                 </span>
               </summary>
               <div class="advanced-body">
-                <label class="field-label" for="peer-broker-select">WebSocket Relay (MQTT over WSS)</label>
-                <select id="peer-broker-select" class="text-input select-input">
-                  <option value="auto">Auto Failover (EMQX → HiveMQ)</option>
-                  <option value="emqx">EMQX Public WSS (China-friendly)</option>
-                  <option value="hivemq">HiveMQ Public WSS</option>
-                  <option value="custom">Custom MQTT WSS URL</option>
-                </select>
+                <span class="field-label" id="peer-broker-label">WebSocket Relay (MQTT over WSS)</span>
+                <div class="custom-select" id="peer-broker-dropdown">
+                  <select id="peer-broker-select" class="sr-only" aria-hidden="true" tabindex="-1">
+                    <option value="auto">Auto Failover (EMQX → HiveMQ)</option>
+                    <option value="emqx">EMQX Public WSS (China-friendly)</option>
+                    <option value="hivemq">HiveMQ Public WSS</option>
+                    <option value="custom">Custom MQTT WSS URL</option>
+                  </select>
+                  <button type="button" class="custom-select-trigger" id="peer-broker-trigger" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="peer-broker-label peer-broker-value" aria-controls="peer-broker-menu">
+                    <span class="custom-select-value" id="peer-broker-value">Auto Failover (EMQX → HiveMQ)</span>
+                    <svg class="select-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <path d="M4.5 6.25L8 9.75L11.5 6.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                  </button>
+                  <div class="custom-select-menu hidden" id="peer-broker-menu" role="listbox" aria-labelledby="peer-broker-label">
+                    <button type="button" class="custom-select-option active" data-value="auto" role="option" aria-selected="true">
+                      <span class="option-copy">
+                        <span class="option-title">Auto Failover</span>
+                        <span class="option-sub">EMQX → HiveMQ automatic fallback</span>
+                      </span>
+                      <svg class="option-check" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path d="M3.75 8.5l2.75 2.75L12.25 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                      </svg>
+                    </button>
+                    <button type="button" class="custom-select-option" data-value="emqx" role="option" aria-selected="false">
+                      <span class="option-copy">
+                        <span class="option-title">EMQX Public WSS</span>
+                        <span class="option-sub">China-friendly global edge relay</span>
+                      </span>
+                      <svg class="option-check" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path d="M3.75 8.5l2.75 2.75L12.25 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                      </svg>
+                    </button>
+                    <button type="button" class="custom-select-option" data-value="hivemq" role="option" aria-selected="false">
+                      <span class="option-copy">
+                        <span class="option-title">HiveMQ Public WSS</span>
+                        <span class="option-sub">Public cloud MQTT over TLS</span>
+                      </span>
+                      <svg class="option-check" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path d="M3.75 8.5l2.75 2.75L12.25 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                      </svg>
+                    </button>
+                    <button type="button" class="custom-select-option" data-value="custom" role="option" aria-selected="false">
+                      <span class="option-copy">
+                        <span class="option-title">Custom MQTT WSS URL</span>
+                        <span class="option-sub">Connect to your own private broker</span>
+                      </span>
+                      <svg class="option-check" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path d="M3.75 8.5l2.75 2.75L12.25 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                      </svg>
+                    </button>
+                  </div>
+                </div>
 
                 <div class="custom-broker-wrap hidden" id="custom-broker-wrap">
                   <input type="url" id="peer-custom-broker" class="text-input" placeholder="wss://your-broker.example:8084/mqtt" autocomplete="off" />
@@ -244,7 +290,7 @@
         </div>
       </section>
 
-      <!-- Curated Moodist-Inspired Nocturnal Soundscape -->
+      <!-- Curated Moodist-Inspired Stereo Focus Soundscape -->
       <section class="settings-section">
         <div class="section-head-row">
           <h3>Acoustic Soundscape</h3>
@@ -253,37 +299,24 @@
 
         <div class="surface-card sound-card">
           <div class="segmented preset-tabs" id="sound-preset-tabs" role="group" aria-label="Soundscape presets">
-            <button type="button" class="seg-btn" data-sound-preset="rainy">Rainy Window</button>
-            <button type="button" class="seg-btn" data-sound-preset="hearth">Warm Hearth</button>
-            <button type="button" class="seg-btn" data-sound-preset="meadow">Summer Dusk</button>
+            <button type="button" class="seg-btn" data-sound-preset="cabin">Rainy Cabin</button>
+            <button type="button" class="seg-btn" data-sound-preset="focus">Deep Focus</button>
+            <button type="button" class="seg-btn" data-sound-preset="coastal">Coastal Night</button>
           </div>
 
           <div class="sound-mixer-list">
-            <div class="sound-channel" data-channel="air">
-              <div class="sound-channel-head">
-                <button type="button" class="sound-toggle-label" data-toggle-channel="air" title="Toggle Night Air">
-                  <svg class="sound-ico" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                    <path d="M2.25 6h7.25a1.75 1.75 0 10-1.75-1.75M2.25 9h9.5a1.75 1.75 0 11-1.75 1.75M2.25 12h4.75" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>
-                  </svg>
-                  <span>Night Air</span>
-                </button>
-                <span class="sound-val" id="val-air">45%</span>
-              </div>
-              <input type="range" id="vol-air" min="0" max="100" value="45" class="slider" aria-label="Night Air volume" />
-            </div>
-
             <div class="sound-channel" data-channel="rain">
               <div class="sound-channel-head">
-                <button type="button" class="sound-toggle-label" data-toggle-channel="rain" title="Toggle Soft Rain">
+                <button type="button" class="sound-toggle-label" data-toggle-channel="rain" title="Toggle Rain on Window">
                   <svg class="sound-ico" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                     <path d="M4.75 9.25h6.75a2.25 2.25 0 00.4-4.46A3.25 3.25 0 005.6 4.4a2.4 2.4 0 00-.85 4.85z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>
                     <path d="M5.5 11.75l-.75 1.75M8.25 11.75l-.75 1.75M11 11.75l-.75 1.75" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>
                   </svg>
-                  <span>Soft Rain</span>
+                  <span>Rain on Window</span>
                 </button>
-                <span class="sound-val" id="val-rain">25%</span>
+                <span class="sound-val" id="val-rain">55%</span>
               </div>
-              <input type="range" id="vol-rain" min="0" max="100" value="25" class="slider" aria-label="Soft Rain volume" />
+              <input type="range" id="vol-rain" min="0" max="100" value="55" class="slider" aria-label="Rain on Window volume" />
             </div>
 
             <div class="sound-channel" data-channel="thunder">
@@ -294,9 +327,9 @@
                   </svg>
                   <span>Distant Thunder</span>
                 </button>
-                <span class="sound-val" id="val-thunder">0%</span>
+                <span class="sound-val" id="val-thunder">20%</span>
               </div>
-              <input type="range" id="vol-thunder" min="0" max="100" value="0" class="slider" aria-label="Distant Thunder volume" />
+              <input type="range" id="vol-thunder" min="0" max="100" value="20" class="slider" aria-label="Distant Thunder volume" />
             </div>
 
             <div class="sound-channel" data-channel="fire">
@@ -307,36 +340,48 @@
                   </svg>
                   <span>Hearth Fire</span>
                 </button>
-                <span class="sound-val" id="val-fire">0%</span>
+                <span class="sound-val" id="val-fire">40%</span>
               </div>
-              <input type="range" id="vol-fire" min="0" max="100" value="0" class="slider" aria-label="Hearth Fire volume" />
+              <input type="range" id="vol-fire" min="0" max="100" value="40" class="slider" aria-label="Hearth Fire volume" />
             </div>
 
-            <div class="sound-channel" data-channel="crickets">
+            <div class="sound-channel" data-channel="wind">
               <div class="sound-channel-head">
-                <button type="button" class="sound-toggle-label" data-toggle-channel="crickets" title="Toggle Night Crickets">
+                <button type="button" class="sound-toggle-label" data-toggle-channel="wind" title="Toggle Wind in Pines">
                   <svg class="sound-ico" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                    <path d="M10.75 3.25a4.75 4.75 0 102 8.75 4 4 0 01-2-8.75z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>
-                    <path d="M12.25 3.5v2m-1-1h2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+                    <path d="M2.25 6h7.25a1.75 1.75 0 10-1.75-1.75M2.25 9h9.5a1.75 1.75 0 11-1.75 1.75M2.25 12h4.75" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>
                   </svg>
-                  <span>Night Crickets</span>
+                  <span>Wind in Pines</span>
                 </button>
-                <span class="sound-val" id="val-crickets">0%</span>
+                <span class="sound-val" id="val-wind">0%</span>
               </div>
-              <input type="range" id="vol-crickets" min="0" max="100" value="0" class="slider" aria-label="Night Crickets volume" />
+              <input type="range" id="vol-wind" min="0" max="100" value="0" class="slider" aria-label="Wind in Pines volume" />
             </div>
 
-            <div class="sound-channel" data-channel="chimes">
+            <div class="sound-channel" data-channel="waves">
               <div class="sound-channel-head">
-                <button type="button" class="sound-toggle-label" data-toggle-channel="chimes" title="Toggle Stellar Chimes">
+                <button type="button" class="sound-toggle-label" data-toggle-channel="waves" title="Toggle Midnight Surf">
                   <svg class="sound-ico" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                    <path d="M8 2.25l1.2 3.85 3.85 1.2-3.85 1.2L8 12.35l-1.2-3.85-3.85-1.2 3.85-1.2L8 2.25z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>
+                    <path d="M2 6.75c1.5 0 2-1.5 3.5-1.5s2 1.5 3.5 1.5 2-1.5 3.5-1.5 1.5.75 1.5.75M2 10.75c1.5 0 2-1.5 3.5-1.5s2 1.5 3.5 1.5 2-1.5 3.5-1.5 1.5.75 1.5.75" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
                   </svg>
-                  <span>Stellar Chimes</span>
+                  <span>Midnight Surf</span>
                 </button>
-                <span class="sound-val" id="val-chimes">20%</span>
+                <span class="sound-val" id="val-waves">0%</span>
               </div>
-              <input type="range" id="vol-chimes" min="0" max="100" value="20" class="slider" aria-label="Stellar Chimes volume" />
+              <input type="range" id="vol-waves" min="0" max="100" value="0" class="slider" aria-label="Midnight Surf volume" />
+            </div>
+
+            <div class="sound-channel" data-channel="brown">
+              <div class="sound-channel-head">
+                <button type="button" class="sound-toggle-label" data-toggle-channel="brown" title="Toggle Warm Brown Noise">
+                  <svg class="sound-ico" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M2.5 8h1.5m2-3.25v6.5m2.25-4.75v3m2.25-5.25v7.5m2.25-4.25v1m1.25-.5h-.5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>
+                  </svg>
+                  <span>Warm Brown Noise</span>
+                </button>
+                <span class="sound-val" id="val-brown">0%</span>
+              </div>
+              <input type="range" id="vol-brown" min="0" max="100" value="0" class="slider" aria-label="Warm Brown Noise volume" />
             </div>
           </div>
         </div>

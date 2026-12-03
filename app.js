@@ -127,9 +127,9 @@ const PREFERS_REDUCED = Boolean(
 );
 
 const SOUND_PRESETS = {
-  rainy: { air: 30, rain: 55, thunder: 25, fire: 0, crickets: 0, chimes: 15 },
-  hearth: { air: 20, rain: 0, thunder: 0, fire: 60, crickets: 0, chimes: 20 },
-  meadow: { air: 30, rain: 0, thunder: 0, fire: 0, crickets: 45, chimes: 25 }
+  cabin: { rain: 55, thunder: 20, fire: 40, wind: 0, waves: 0, brown: 0 },
+  focus: { rain: 30, thunder: 0, fire: 0, wind: 20, waves: 0, brown: 50 },
+  coastal: { rain: 0, thunder: 0, fire: 20, wind: 35, waves: 55, brown: 0 }
 };
 
 const DEFAULT_SETTINGS = {
@@ -146,12 +146,12 @@ const DEFAULT_SETTINGS = {
   showMurmur: false,
   showElapsed: false,
   soundEnabled: false,
-  volAir: 45,
-  volRain: 25,
-  volThunder: 0,
-  volFire: 0,
-  volCrickets: 0,
-  volChimes: 20
+  volRain: 55,
+  volThunder: 20,
+  volFire: 40,
+  volWind: 0,
+  volWaves: 0,
+  volBrown: 0
 };
 
 function clamp(v, min, max) {
@@ -323,12 +323,18 @@ function loadSettings() {
     if (!['auto', 'emqx', 'hivemq', 'custom'].includes(merged.peerBroker)) {
       merged.peerBroker = 'auto';
     }
-    merged.volAir = clamp(Number(merged.volAir), 0, 100);
+    // Migrate legacy volAir users cleanly onto the new focus soundscape
+    if (parsed && parsed.volBrown == null && parsed.volWind == null && parsed.volAir != null && parsed.volRain === 25 && !parsed.volFire) {
+      merged.volRain = DEFAULT_SETTINGS.volRain;
+      merged.volThunder = DEFAULT_SETTINGS.volThunder;
+      merged.volFire = DEFAULT_SETTINGS.volFire;
+    }
     merged.volRain = clamp(Number(merged.volRain), 0, 100);
     merged.volThunder = clamp(Number(merged.volThunder), 0, 100);
     merged.volFire = clamp(Number(merged.volFire), 0, 100);
-    merged.volCrickets = clamp(Number(merged.volCrickets), 0, 100);
-    merged.volChimes = clamp(Number(merged.volChimes), 0, 100);
+    merged.volWind = clamp(Number(merged.volWind), 0, 100);
+    merged.volWaves = clamp(Number(merged.volWaves), 0, 100);
+    merged.volBrown = clamp(Number(merged.volBrown), 0, 100);
     merged.showMeridian = merged.showMeridian !== false;
     merged.calmMotion = Boolean(merged.calmMotion);
     return merged;
@@ -665,12 +671,11 @@ class SessionStore {
 }
 
 /* --------------------------------------------------------------------------
-   3. CURATED NOCTURNAL WEB AUDIO SOUNDSCAPE ENGINE (Moodist-Inspired)
-      - 6 cohesive focus layers: Night Air, Soft Rain, Distant Thunder,
-        Hearth Fire, Night Crickets, Stellar Chimes
-      - True lazy-gating: every continuous DSP source & event timer only runs
-        while enabled AND volume > 0 (0% CPU for silent layers)
-      - Shared coprime loop buffers (4.1s brown, 4.7s pink, 1.4s white ~520 KB)
+   3. CURATED STEREO FOCUS SOUNDSCAPE ENGINE (Moodist-Inspired)
+      - 6 organic nocturnal focus layers: Rain on Window, Distant Thunder,
+        Hearth Fire, Wind in Pines, Midnight Surf, Warm Brown Noise
+      - True 2-channel uncorrelated stereo coprime buffers (~1.1 MB total)
+      - Zero idle DSP: every channel & timer runs ONLY when enabled && vol > 0
       - Full AudioContext.suspend() when muted (0% audio CPU)
    -------------------------------------------------------------------------- */
 
@@ -678,37 +683,33 @@ class SoundscapeEngine {
   constructor(settings) {
     this.ctx = null;
     this.masterGain = null;
-    this.chimeBus = null;
 
     this.bufBrown = null;
     this.bufPink = null;
     this.bufWhite = null;
 
-    // Lazy continuous DSP channel handles
-    this._airNode = null;
+    // Lazy continuous stereo channel handles
     this._rainNode = null;
     this._fireNode = null;
+    this._windNode = null;
+    this._brownNode = null;
 
-    // Event-driven channel timers
+    // Event-driven organic texture timers
     this._rainDropTimer = null;
     this._thunderTimer = null;
     this._fireCrackleTimer = null;
-    this._cricketTimer = null;
+    this._waveTimer = null;
     this._suspendTimer = null;
 
     this.enabled = false;
     this.vols = {
-      air: clamp(settings.volAir != null ? settings.volAir : 45, 0, 100) / 100,
-      rain: clamp(settings.volRain != null ? settings.volRain : 25, 0, 100) / 100,
-      thunder: clamp(settings.volThunder != null ? settings.volThunder : 0, 0, 100) / 100,
-      fire: clamp(settings.volFire != null ? settings.volFire : 0, 0, 100) / 100,
-      crickets: clamp(settings.volCrickets != null ? settings.volCrickets : 0, 0, 100) / 100,
-      chimes: clamp(settings.volChimes != null ? settings.volChimes : 20, 0, 100) / 100
+      rain: clamp(settings.volRain != null ? settings.volRain : 55, 0, 100) / 100,
+      thunder: clamp(settings.volThunder != null ? settings.volThunder : 20, 0, 100) / 100,
+      fire: clamp(settings.volFire != null ? settings.volFire : 40, 0, 100) / 100,
+      wind: clamp(settings.volWind != null ? settings.volWind : 0, 0, 100) / 100,
+      waves: clamp(settings.volWaves != null ? settings.volWaves : 0, 0, 100) / 100,
+      brown: clamp(settings.volBrown != null ? settings.volBrown : 0, 0, 100) / 100
     };
-
-    this.lastChimeAt = 0;
-    // Warm nocturnal D-Lydian / Maj9 voicings (Hz)
-    this.scale = [293.66, 329.63, 369.99, 440.00, 493.88, 554.37, 587.33, 659.25, 739.99, 880.00];
   }
 
   _ensureContext() {
@@ -723,100 +724,53 @@ class SoundscapeEngine {
     this.masterGain.gain.value = 0.0001;
     this.masterGain.connect(ctx.destination);
 
-    // 3 compact shared coprime noise buffers (~520 KB RAM total across all 6 channels)
-    this.bufBrown = this._createSeamlessNoise(ctx, 4.1, 'brown');
-    this.bufPink = this._createSeamlessNoise(ctx, 4.7, 'pink');
-    this.bufWhite = this._createSeamlessNoise(ctx, 1.4, 'white');
-
-    // Shared Celestial Shimmer Bus (lightweight stereo damped feedback delay)
-    this.chimeBus = ctx.createGain();
-    this.chimeBus.gain.value = 1.0;
-    this.chimeBus.connect(this.masterGain);
-
-    const delayL = ctx.createDelay(1.0);
-    delayL.delayTime.value = 0.37;
-    const delayR = ctx.createDelay(1.0);
-    delayR.delayTime.value = 0.53;
-
-    const dampL = ctx.createBiquadFilter();
-    dampL.type = 'lowpass';
-    dampL.frequency.value = 1750;
-    const dampR = ctx.createBiquadFilter();
-    dampR.type = 'lowpass';
-    dampR.frequency.value = 1550;
-
-    const fbL = ctx.createGain();
-    fbL.gain.value = 0.30;
-    const fbR = ctx.createGain();
-    fbR.gain.value = 0.28;
-
-    const wetGain = ctx.createGain();
-    wetGain.gain.value = 0.34;
-
-    this.chimeBus.connect(delayL);
-    delayL.connect(dampL);
-    dampL.connect(fbL);
-    fbL.connect(delayR);
-    delayR.connect(dampR);
-    dampR.connect(fbR);
-    fbR.connect(delayL);
-
-    if (typeof ctx.createStereoPanner === 'function') {
-      const panL = ctx.createStereoPanner();
-      panL.pan.value = -0.45;
-      const panR = ctx.createStereoPanner();
-      panR.pan.value = 0.45;
-      dampL.connect(panL);
-      dampR.connect(panR);
-      panL.connect(wetGain);
-      panR.connect(wetGain);
-    } else {
-      dampL.connect(wetGain);
-      dampR.connect(wetGain);
-    }
-    wetGain.connect(this.masterGain);
-
+    // 3 compact 2-channel uncorrelated stereo coprime noise buffers (~1.1 MB total)
+    this.bufBrown = this._createStereoNoise(ctx, 4.3, 'brown');
+    this.bufPink = this._createStereoNoise(ctx, 5.1, 'pink');
+    this.bufWhite = this._createStereoNoise(ctx, 1.5, 'white');
     return true;
   }
 
-  _createSeamlessNoise(ctx, seconds, kind) {
+  _createStereoNoise(ctx, seconds, kind) {
     const len = Math.floor(ctx.sampleRate * seconds);
-    const fade = Math.min(3072, Math.floor(len * 0.06));
-    const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
+    const fade = Math.min(3584, Math.floor(len * 0.07));
+    const buffer = ctx.createBuffer(2, len, ctx.sampleRate);
 
-    if (kind === 'white') {
-      for (let i = 0; i < len; i += 1) {
-        data[i] = Math.random() * 2 - 1;
+    for (let ch = 0; ch < 2; ch += 1) {
+      const data = buffer.getChannelData(ch);
+      if (kind === 'white') {
+        for (let i = 0; i < len; i += 1) {
+          data[i] = Math.random() * 2 - 1;
+        }
+        continue;
       }
-      return buffer;
-    }
 
-    if (kind === 'brown') {
-      let last = 0;
-      for (let i = 0; i < len; i += 1) {
-        const white = Math.random() * 2 - 1;
-        last = (last + 0.018 * white) / 1.018;
-        data[i] = clamp(last * 3.4, -0.95, 0.95);
+      if (kind === 'brown') {
+        let last = 0;
+        for (let i = 0; i < len; i += 1) {
+          const white = Math.random() * 2 - 1;
+          last = (last + 0.017 * white) / 1.017;
+          data[i] = clamp(last * 3.5, -0.95, 0.95);
+        }
+      } else {
+        let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+        for (let i = 0; i < len; i += 1) {
+          const w = Math.random() * 2 - 1;
+          b0 = 0.99886 * b0 + w * 0.0555179;
+          b1 = 0.99332 * b1 + w * 0.0750759;
+          b2 = 0.96900 * b2 + w * 0.1538520;
+          b3 = 0.86650 * b3 + w * 0.3104856;
+          b4 = 0.55000 * b4 + w * 0.5329522;
+          b5 = -0.7616 * b5 - w * 0.0168980;
+          data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.058;
+          b6 = w * 0.115926;
+        }
       }
-    } else {
-      let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
-      for (let i = 0; i < len; i += 1) {
-        const w = Math.random() * 2 - 1;
-        b0 = 0.99886 * b0 + w * 0.0555179;
-        b1 = 0.99332 * b1 + w * 0.0750759;
-        b2 = 0.96900 * b2 + w * 0.1538520;
-        b3 = 0.86650 * b3 + w * 0.3104856;
-        b4 = 0.55000 * b4 + w * 0.5329522;
-        b5 = -0.7616 * b5 - w * 0.0168980;
-        data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.058;
-        b6 = w * 0.115926;
-      }
-    }
 
-    for (let i = 0; i < fade; i += 1) {
-      const t = 0.5 - 0.5 * Math.cos((i / fade) * Math.PI);
-      data[i] = data[i] * t + data[len - fade + i] * (1 - t);
+      for (let i = 0; i < fade; i += 1) {
+        const t = 0.5 - 0.5 * Math.cos((i / fade) * Math.PI);
+        data[i] = data[i] * t + data[len - fade + i] * (1 - t);
+      }
     }
     return buffer;
   }
@@ -824,70 +778,16 @@ class SoundscapeEngine {
   _connectPanned(node, panVal, dest) {
     if (typeof this.ctx.createStereoPanner === 'function') {
       const pan = this.ctx.createStereoPanner();
-      pan.pan.value = clamp(panVal, -0.8, 0.8);
+      pan.pan.value = clamp(panVal, -0.82, 0.82);
       node.connect(pan);
       pan.connect(dest);
-    } else {
-      node.connect(dest);
+      return pan;
     }
+    node.connect(dest);
+    return null;
   }
 
-  /* -- Lazy Continuous Channels (0% CPU when volume == 0) -- */
-  _syncAirChannel() {
-    const want = this.enabled && this.vols.air > 0.005;
-    if (!want) {
-      if (this._airNode) {
-        const handle = this._airNode;
-        this._airNode = null;
-        this._fadeAndStopHandle(handle);
-      }
-      return;
-    }
-    if (!this.ctx) return;
-    if (!this._airNode) {
-      const ctx = this.ctx;
-      const src = ctx.createBufferSource();
-      src.buffer = this.bufBrown;
-      src.loop = true;
-
-      const low = ctx.createBiquadFilter();
-      low.type = 'lowpass';
-      low.frequency.value = 185;
-      low.Q.value = 0.65;
-
-      const breeze = ctx.createBiquadFilter();
-      breeze.type = 'bandpass';
-      breeze.frequency.value = 390;
-      breeze.Q.value = 1.4;
-
-      const lfo = ctx.createOscillator();
-      lfo.type = 'sine';
-      lfo.frequency.value = 0.055;
-      const lfoDepth = ctx.createGain();
-      lfoDepth.gain.value = 95;
-      lfo.connect(lfoDepth);
-      lfoDepth.connect(breeze.frequency);
-
-      const breezeGain = ctx.createGain();
-      breezeGain.gain.value = 0.22;
-
-      const gain = ctx.createGain();
-      gain.gain.value = 0.0001;
-
-      src.connect(low);
-      low.connect(gain);
-      src.connect(breeze);
-      breeze.connect(breezeGain);
-      breezeGain.connect(gain);
-      gain.connect(this.masterGain);
-
-      src.start();
-      lfo.start();
-      this._airNode = { gain, sources: [src, lfo] };
-    }
-    this._airNode.gain.gain.setTargetAtTime(this.vols.air * 0.26, this.ctx.currentTime, 0.16);
-  }
-
+  /* -- 1. Rain on Window (Warm indoor glass-muffled stereo wash + gentle pane taps) -- */
   _syncRainChannel() {
     const want = this.enabled && this.vols.rain > 0.005;
     if (!want) {
@@ -897,75 +797,142 @@ class SoundscapeEngine {
         this._fadeAndStopHandle(handle);
       }
       if (this._rainDropTimer) {
-        clearInterval(this._rainDropTimer);
+        clearTimeout(this._rainDropTimer);
         this._rainDropTimer = null;
       }
       return;
     }
     if (!this.ctx) return;
+
     if (!this._rainNode) {
       const ctx = this.ctx;
       const src = ctx.createBufferSource();
       src.buffer = this.bufPink;
       src.loop = true;
 
+      // Muffled glass-pane spectral shaping (cozy, zero harsh sibilance)
       const hp = ctx.createBiquadFilter();
       hp.type = 'highpass';
-      hp.frequency.value = 640;
+      hp.frequency.value = 380;
 
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.value = 3100;
+      lp.frequency.value = 2450;
+      lp.Q.value = 0.6;
 
-      const warm = ctx.createBiquadFilter();
-      warm.type = 'peaking';
-      warm.frequency.value = 1600;
-      warm.Q.value = 0.8;
-      warm.gain.value = -3.5;
+      const soften = ctx.createBiquadFilter();
+      soften.type = 'peaking';
+      soften.frequency.value = 1450;
+      soften.Q.value = 0.9;
+      soften.gain.value = -3.2;
 
       const gain = ctx.createGain();
       gain.gain.value = 0.0001;
 
       src.connect(hp);
       hp.connect(lp);
-      lp.connect(warm);
-      warm.connect(gain);
+      lp.connect(soften);
+      soften.connect(gain);
       gain.connect(this.masterGain);
       src.start();
 
       this._rainNode = { gain, sources: [src] };
     }
-    this._rainNode.gain.gain.setTargetAtTime(this.vols.rain * 0.13, this.ctx.currentTime, 0.16);
+    this._rainNode.gain.gain.setTargetAtTime(this.vols.rain * 0.145, this.ctx.currentTime, 0.18);
 
     if (!this._rainDropTimer) {
-      this._rainDropTimer = setInterval(() => {
-        if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.vols.rain <= 0.01) return;
-        if (Math.random() > 0.62) return;
-        const now = this.ctx.currentTime;
-        const src = this.ctx.createBufferSource();
-        src.buffer = this.bufWhite;
-        const offset = Math.random() * 1.1;
+      const scheduleDrop = () => {
+        if (!this.enabled || this.vols.rain <= 0.005) {
+          this._rainDropTimer = null;
+          return;
+        }
+        const waitMs = 150 + Math.random() * 420;
+        this._rainDropTimer = setTimeout(() => {
+          this._rainDropTimer = null;
+          if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.vols.rain <= 0.005) return;
 
-        const bp = this.ctx.createBiquadFilter();
-        bp.type = 'bandpass';
-        bp.frequency.value = 1800 + Math.random() * 2800;
-        bp.Q.value = 3.2 + Math.random() * 2.4;
+          const now = this.ctx.currentTime;
+          const src = this.ctx.createBufferSource();
+          src.buffer = this.bufWhite;
 
-        const env = this.ctx.createGain();
-        const dur = 0.016 + Math.random() * 0.018;
-        const peak = (0.012 + Math.random() * 0.014) * this.vols.rain;
-        env.gain.setValueAtTime(0.0001, now);
-        env.gain.linearRampToValueAtTime(peak, now + 0.0025);
-        env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+          const bp = this.ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.value = 1350 + Math.random() * 2100;
+          bp.Q.value = 3.8 + Math.random() * 2.6;
 
-        src.connect(bp);
-        bp.connect(env);
-        this._connectPanned(env, (Math.random() * 2 - 1) * 0.72, this.masterGain);
-        src.start(now, offset, dur + 0.01);
-      }, 340);
+          const env = this.ctx.createGain();
+          const dur = 0.014 + Math.random() * 0.018;
+          const peak = (0.009 + Math.random() * 0.013) * this.vols.rain;
+          env.gain.setValueAtTime(0.0001, now);
+          env.gain.linearRampToValueAtTime(peak, now + 0.0022);
+          env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+          src.connect(bp);
+          bp.connect(env);
+          this._connectPanned(env, (Math.random() * 2 - 1) * 0.76, this.masterGain);
+          src.start(now, Math.random() * 1.1, dur + 0.01);
+
+          scheduleDrop();
+        }, waitMs);
+      };
+      scheduleDrop();
     }
   }
 
+  /* -- 2. Distant Thunder (Rolling far-off storm swells traveling slowly across horizon) -- */
+  _syncThunderChannel() {
+    const want = this.enabled && this.vols.thunder > 0.005;
+    if (!want) {
+      if (this._thunderTimer) {
+        clearTimeout(this._thunderTimer);
+        this._thunderTimer = null;
+      }
+      return;
+    }
+    if (this._thunderTimer) return;
+
+    const triggerRoll = (initial) => {
+      const waitMs = initial ? (1800 + Math.random() * 2400) : (10500 + Math.random() * 14500);
+      this._thunderTimer = setTimeout(() => {
+        this._thunderTimer = null;
+        if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.vols.thunder <= 0.005) return;
+
+        const now = this.ctx.currentTime;
+        const dur = 3.8 + Math.random() * 2.8;
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.bufBrown;
+        src.loop = true;
+
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(165 + Math.random() * 55, now);
+        lp.frequency.exponentialRampToValueAtTime(46, now + dur);
+        lp.Q.value = 1.1;
+
+        const env = this.ctx.createGain();
+        const peak = (0.16 + Math.random() * 0.11) * this.vols.thunder;
+        env.gain.setValueAtTime(0.0001, now);
+        env.gain.linearRampToValueAtTime(peak, now + 0.28 + Math.random() * 0.35);
+        env.gain.linearRampToValueAtTime(peak * 0.44, now + dur * 0.38);
+        env.gain.linearRampToValueAtTime(peak * 0.74, now + dur * 0.54);
+        env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+        src.connect(lp);
+        lp.connect(env);
+        const startPan = (Math.random() * 2 - 1) * 0.55;
+        const panNode = this._connectPanned(env, startPan, this.masterGain);
+        if (panNode) {
+          panNode.pan.linearRampToValueAtTime(clamp(startPan + (Math.random() - 0.5) * 0.65, -0.75, 0.75), now + dur);
+        }
+        src.start(now, Math.random() * 2.2, dur + 0.12);
+
+        triggerRoll(false);
+      }, waitMs);
+    };
+    triggerRoll(true);
+  }
+
+  /* -- 3. Hearth Fire (Warm ember draft + soft flame bed + authentic dry-wood crackles) -- */
   _syncFireChannel() {
     const want = this.enabled && this.vols.fire > 0.005;
     if (!want) {
@@ -981,38 +948,56 @@ class SoundscapeEngine {
       return;
     }
     if (!this.ctx) return;
+
     if (!this._fireNode) {
       const ctx = this.ctx;
-      const src = ctx.createBufferSource();
-      src.buffer = this.bufBrown;
-      src.loop = true;
+      const srcDraft = ctx.createBufferSource();
+      srcDraft.buffer = this.bufBrown;
+      srcDraft.loop = true;
 
-      // Cozy hearth warmth rumble + slow flickering draft
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.value = 115;
-      bp.Q.value = 0.85;
+      const draftBp = ctx.createBiquadFilter();
+      draftBp.type = 'bandpass';
+      draftBp.frequency.value = 102;
+      draftBp.Q.value = 0.85;
 
-      const lfo = ctx.createOscillator();
-      lfo.type = 'sine';
-      lfo.frequency.value = 0.28;
-      const lfoDepth = ctx.createGain();
-      lfoDepth.gain.value = 26;
-      lfo.connect(lfoDepth);
-      lfoDepth.connect(bp.frequency);
+      const flickerLfo = ctx.createOscillator();
+      flickerLfo.type = 'sine';
+      flickerLfo.frequency.value = 0.31;
+      const flickerDepth = ctx.createGain();
+      flickerDepth.gain.value = 24;
+      flickerLfo.connect(flickerDepth);
+      flickerDepth.connect(draftBp.frequency);
+
+      // Gentle breathing flame hiss layer
+      const srcFlame = ctx.createBufferSource();
+      srcFlame.buffer = this.bufPink;
+      srcFlame.loop = true;
+
+      const flameBp = ctx.createBiquadFilter();
+      flameBp.type = 'bandpass';
+      flameBp.frequency.value = 680;
+      flameBp.Q.value = 1.1;
+
+      const flameGain = ctx.createGain();
+      flameGain.gain.value = 0.11;
 
       const gain = ctx.createGain();
       gain.gain.value = 0.0001;
 
-      src.connect(bp);
-      bp.connect(gain);
+      srcDraft.connect(draftBp);
+      draftBp.connect(gain);
+      srcFlame.connect(flameBp);
+      flameBp.connect(flameGain);
+      flameGain.connect(gain);
       gain.connect(this.masterGain);
-      src.start();
-      lfo.start();
 
-      this._fireNode = { gain, sources: [src, lfo] };
+      srcDraft.start();
+      srcFlame.start(0, 1.3);
+      flickerLfo.start();
+
+      this._fireNode = { gain, sources: [srcDraft, srcFlame, flickerLfo] };
     }
-    this._fireNode.gain.gain.setTargetAtTime(this.vols.fire * 0.24, this.ctx.currentTime, 0.16);
+    this._fireNode.gain.gain.setTargetAtTime(this.vols.fire * 0.25, this.ctx.currentTime, 0.18);
 
     if (!this._fireCrackleTimer) {
       const scheduleCrackle = () => {
@@ -1020,31 +1005,34 @@ class SoundscapeEngine {
           this._fireCrackleTimer = null;
           return;
         }
-        const delay = 140 + Math.random() * 680;
+        const delay = 130 + Math.random() * 640;
         this._fireCrackleTimer = setTimeout(() => {
           this._fireCrackleTimer = null;
           if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.vols.fire <= 0.005) return;
-          // Play 1–3 tiny dry wood-ember crackle pops
-          const burst = Math.random() < 0.35 ? 2 : 1;
+
+          const burst = Math.random() < 0.34 ? 2 : 1;
           for (let b = 0; b < burst; b += 1) {
-            const now = this.ctx.currentTime + b * (0.015 + Math.random() * 0.025);
+            const now = this.ctx.currentTime + b * (0.016 + Math.random() * 0.026);
             const src = this.ctx.createBufferSource();
             src.buffer = this.bufWhite;
-            const hp = this.ctx.createBiquadFilter();
-            hp.type = 'bandpass';
-            hp.frequency.value = 2800 + Math.random() * 3800;
-            hp.Q.value = 2.4 + Math.random() * 2.2;
+
+            // Mix crisp fine ember crackles with occasional deeper woody log pops
+            const isWoodPop = Math.random() < 0.24;
+            const bp = this.ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.value = isWoodPop ? (760 + Math.random() * 580) : (2500 + Math.random() * 3200);
+            bp.Q.value = isWoodPop ? 4.2 : (2.6 + Math.random() * 2.0);
 
             const env = this.ctx.createGain();
-            const dur = 0.006 + Math.random() * 0.011;
-            const amp = (0.016 + Math.random() * 0.028) * this.vols.fire;
+            const dur = isWoodPop ? (0.014 + Math.random() * 0.012) : (0.0055 + Math.random() * 0.010);
+            const amp = (isWoodPop ? 0.032 : (0.015 + Math.random() * 0.024)) * this.vols.fire;
             env.gain.setValueAtTime(0.0001, now);
             env.gain.linearRampToValueAtTime(amp, now + 0.0012);
             env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
-            src.connect(hp);
-            hp.connect(env);
-            this._connectPanned(env, (Math.random() * 2 - 1) * 0.45, this.masterGain);
+            src.connect(bp);
+            bp.connect(env);
+            this._connectPanned(env, (Math.random() * 2 - 1) * 0.38, this.masterGain);
             src.start(now, Math.random() * 1.1, dur + 0.008);
           }
           scheduleCrackle();
@@ -1054,107 +1042,190 @@ class SoundscapeEngine {
     }
   }
 
-  /* -- Event-Driven Channels (Distant Thunder & Night Crickets) -- */
-  _syncThunderChannel() {
-    const want = this.enabled && this.vols.thunder > 0.005;
+  /* -- 4. Wind in Pines (Dual-band stereo forest breeze with asynchronous slow gusts) -- */
+  _syncWindChannel() {
+    const want = this.enabled && this.vols.wind > 0.005;
     if (!want) {
-      if (this._thunderTimer) {
-        clearTimeout(this._thunderTimer);
-        this._thunderTimer = null;
+      if (this._windNode) {
+        const handle = this._windNode;
+        this._windNode = null;
+        this._fadeAndStopHandle(handle);
       }
       return;
     }
-    if (this._thunderTimer) return;
+    if (!this.ctx) return;
 
-    const triggerRoll = (initial) => {
-      const waitMs = initial ? (1600 + Math.random() * 2400) : (9500 + Math.random() * 13500);
-      this._thunderTimer = setTimeout(() => {
-        this._thunderTimer = null;
-        if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.vols.thunder <= 0.005) return;
+    if (!this._windNode) {
+      const ctx = this.ctx;
+      const src = ctx.createBufferSource();
+      src.buffer = this.bufPink;
+      src.loop = true;
 
-        const now = this.ctx.currentTime;
-        const dur = 3.2 + Math.random() * 2.4;
-        const src = this.ctx.createBufferSource();
-        src.buffer = this.bufBrown;
-        src.loop = true;
+      // Low pine-canopy sigh
+      const bpLow = ctx.createBiquadFilter();
+      bpLow.type = 'bandpass';
+      bpLow.frequency.value = 310;
+      bpLow.Q.value = 1.6;
 
-        const lp = this.ctx.createBiquadFilter();
-        lp.type = 'lowpass';
-        lp.frequency.setValueAtTime(140 + Math.random() * 45, now);
-        lp.frequency.exponentialRampToValueAtTime(52, now + dur);
-        lp.Q.value = 1.2;
+      // Upper needle rustle
+      const bpHigh = ctx.createBiquadFilter();
+      bpHigh.type = 'bandpass';
+      bpHigh.frequency.value = 740;
+      bpHigh.Q.value = 2.0;
 
-        const env = this.ctx.createGain();
-        const peak = (0.14 + Math.random() * 0.12) * this.vols.thunder;
-        env.gain.setValueAtTime(0.0001, now);
-        env.gain.linearRampToValueAtTime(peak, now + 0.25 + Math.random() * 0.35);
-        // Secondary rolling rumble echo
-        env.gain.linearRampToValueAtTime(peak * 0.48, now + dur * 0.42);
-        env.gain.linearRampToValueAtTime(peak * 0.72, now + dur * 0.56);
-        env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      // Irrational-ratio slow LFOs so gusts breathe organically without repeating
+      const lfo1 = ctx.createOscillator();
+      lfo1.type = 'sine';
+      lfo1.frequency.value = 0.043;
+      const lfo1Depth = ctx.createGain();
+      lfo1Depth.gain.value = 115;
+      lfo1.connect(lfo1Depth);
+      lfo1Depth.connect(bpLow.frequency);
 
-        src.connect(lp);
-        lp.connect(env);
-        this._connectPanned(env, (Math.random() * 2 - 1) * 0.55, this.masterGain);
-        src.start(now, Math.random() * 2.0, dur + 0.1);
+      const lfo2 = ctx.createOscillator();
+      lfo2.type = 'sine';
+      lfo2.frequency.value = 0.067;
+      const lfo2Depth = ctx.createGain();
+      lfo2Depth.gain.value = 230;
+      lfo2.connect(lfo2Depth);
+      lfo2Depth.connect(bpHigh.frequency);
 
-        triggerRoll(false);
-      }, waitMs);
-    };
-    triggerRoll(true);
+      const highGain = ctx.createGain();
+      highGain.gain.value = 0.38;
+
+      const gain = ctx.createGain();
+      gain.gain.value = 0.0001;
+
+      src.connect(bpLow);
+      bpLow.connect(gain);
+      src.connect(bpHigh);
+      bpHigh.connect(highGain);
+      highGain.connect(gain);
+      gain.connect(this.masterGain);
+
+      src.start(0, 0.7);
+      lfo1.start();
+      lfo2.start();
+      this._windNode = { gain, sources: [src, lfo1, lfo2] };
+    }
+    this._windNode.gain.gain.setTargetAtTime(this.vols.wind * 0.19, this.ctx.currentTime, 0.22);
   }
 
-  _syncCricketsChannel() {
-    const want = this.enabled && this.vols.crickets > 0.005;
+  /* -- 5. Midnight Surf (Natural irregular ocean swells & soft receding foam wash) -- */
+  _syncWavesChannel() {
+    const want = this.enabled && this.vols.waves > 0.005;
     if (!want) {
-      if (this._cricketTimer) {
-        clearTimeout(this._cricketTimer);
-        this._cricketTimer = null;
+      if (this._waveTimer) {
+        clearTimeout(this._waveTimer);
+        this._waveTimer = null;
       }
       return;
     }
-    if (this._cricketTimer) return;
+    if (this._waveTimer) return;
 
-    const scheduleChirp = (initial) => {
-      const waitMs = initial ? (450 + Math.random() * 600) : (1200 + Math.random() * 2400);
-      this._cricketTimer = setTimeout(() => {
-        this._cricketTimer = null;
-        if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.vols.crickets <= 0.005) return;
+    const triggerWave = (initial) => {
+      const waitMs = initial ? 180 : (6200 + Math.random() * 4400);
+      this._waveTimer = setTimeout(() => {
+        this._waveTimer = null;
+        if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.vols.waves <= 0.005) return;
 
         const now = this.ctx.currentTime;
-        const baseFreq = (Math.random() < 0.5 ? 4080 : 4340) + (Math.random() - 0.5) * 90;
-        const pulses = 3 + (Math.random() < 0.4 ? 1 : 0);
-        const pan = (Math.random() * 2 - 1) * 0.68;
-        const amp = (0.0042 + Math.random() * 0.0028) * this.vols.crickets;
+        const swellIn = 2.8 + Math.random() * 1.4;
+        const washOut = 4.6 + Math.random() * 2.2;
+        const total = swellIn + washOut;
+        const level = this.vols.waves;
 
-        const osc = this.ctx.createOscillator();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(baseFreq, now);
+        // Deep incoming surf swell (stereo brown)
+        const srcSwell = this.ctx.createBufferSource();
+        srcSwell.buffer = this.bufBrown;
+        srcSwell.loop = true;
 
-        const lp = this.ctx.createBiquadFilter();
-        lp.type = 'lowpass';
-        lp.frequency.value = 4700;
+        const lpSwell = this.ctx.createBiquadFilter();
+        lpSwell.type = 'lowpass';
+        lpSwell.frequency.setValueAtTime(75, now);
+        lpSwell.frequency.linearRampToValueAtTime(240 + Math.random() * 60, now + swellIn);
+        lpSwell.frequency.exponentialRampToValueAtTime(65, now + total);
 
-        const env = this.ctx.createGain();
-        env.gain.setValueAtTime(0.0001, now);
+        const envSwell = this.ctx.createGain();
+        envSwell.gain.setValueAtTime(0.0001, now);
+        envSwell.gain.linearRampToValueAtTime(0.18 * level, now + swellIn);
+        envSwell.gain.exponentialRampToValueAtTime(0.0001, now + total);
 
-        let t = now;
-        for (let p = 0; p < pulses; p += 1) {
-          env.gain.linearRampToValueAtTime(amp, t + 0.008);
-          env.gain.linearRampToValueAtTime(0.0001, t + 0.036);
-          t += 0.052;
-        }
+        srcSwell.connect(lpSwell);
+        lpSwell.connect(envSwell);
+        envSwell.connect(this.masterGain);
+        srcSwell.start(now, Math.random() * 2.0, total + 0.15);
 
-        osc.connect(lp);
-        lp.connect(env);
-        this._connectPanned(env, pan, this.masterGain);
-        osc.start(now);
-        osc.stop(t + 0.03);
+        // Soft foaming crest & receding shore shimmer (stereo pink)
+        const srcFoam = this.ctx.createBufferSource();
+        srcFoam.buffer = this.bufPink;
+        srcFoam.loop = true;
 
-        scheduleChirp(false);
+        const bpFoam = this.ctx.createBiquadFilter();
+        bpFoam.type = 'bandpass';
+        bpFoam.frequency.setValueAtTime(950, now + swellIn * 0.45);
+        bpFoam.frequency.linearRampToValueAtTime(1650, now + swellIn + 0.35);
+        bpFoam.frequency.exponentialRampToValueAtTime(520, now + total);
+        bpFoam.Q.value = 0.7;
+
+        const envFoam = this.ctx.createGain();
+        envFoam.gain.setValueAtTime(0.0001, now);
+        envFoam.gain.setValueAtTime(0.0001, now + swellIn * 0.45);
+        envFoam.gain.linearRampToValueAtTime(0.085 * level, now + swellIn + 0.3);
+        envFoam.gain.exponentialRampToValueAtTime(0.0001, now + total);
+
+        srcFoam.connect(bpFoam);
+        bpFoam.connect(envFoam);
+        envFoam.connect(this.masterGain);
+        srcFoam.start(now + swellIn * 0.4, Math.random() * 2.4, total - swellIn * 0.35);
+
+        triggerWave(false);
       }, waitMs);
     };
-    scheduleChirp(true);
+    triggerWave(true);
+  }
+
+  /* -- 6. Warm Brown Noise (Velvety stereo deep-focus blanket, Moodist favorite) -- */
+  _syncBrownChannel() {
+    const want = this.enabled && this.vols.brown > 0.005;
+    if (!want) {
+      if (this._brownNode) {
+        const handle = this._brownNode;
+        this._brownNode = null;
+        this._fadeAndStopHandle(handle);
+      }
+      return;
+    }
+    if (!this.ctx) return;
+
+    if (!this._brownNode) {
+      const ctx = this.ctx;
+      const src = ctx.createBufferSource();
+      src.buffer = this.bufBrown;
+      src.loop = true;
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 350;
+      lp.Q.value = 0.55;
+
+      const warmth = ctx.createBiquadFilter();
+      warmth.type = 'lowshelf';
+      warmth.frequency.value = 110;
+      warmth.gain.value = 2.5;
+
+      const gain = ctx.createGain();
+      gain.gain.value = 0.0001;
+
+      src.connect(lp);
+      lp.connect(warmth);
+      warmth.connect(gain);
+      gain.connect(this.masterGain);
+      src.start(0, 1.7);
+
+      this._brownNode = { gain, sources: [src] };
+    }
+    this._brownNode.gain.gain.setTargetAtTime(this.vols.brown * 0.27, this.ctx.currentTime, 0.2);
   }
 
   _fadeAndStopHandle(handle) {
@@ -1162,7 +1233,7 @@ class SoundscapeEngine {
     const now = this.ctx.currentTime;
     try {
       handle.gain.gain.cancelScheduledValues(now);
-      handle.gain.gain.setTargetAtTime(0.0001, now, 0.05);
+      handle.gain.gain.setTargetAtTime(0.0001, now, 0.055);
     } catch (_) {}
     setTimeout(() => {
       for (const s of handle.sources) {
@@ -1170,15 +1241,16 @@ class SoundscapeEngine {
         try { s.disconnect(); } catch (_) {}
       }
       try { handle.gain.disconnect(); } catch (_) {}
-    }, 220);
+    }, 240);
   }
 
   _syncAllChannels() {
-    this._syncAirChannel();
     this._syncRainChannel();
-    this._syncFireChannel();
     this._syncThunderChannel();
-    this._syncCricketsChannel();
+    this._syncFireChannel();
+    this._syncWindChannel();
+    this._syncWavesChannel();
+    this._syncBrownChannel();
   }
 
   setEnabled(on) {
@@ -1217,7 +1289,7 @@ class SoundscapeEngine {
 
   setVolumes(map) {
     if (!map) return;
-    for (const k of ['air', 'rain', 'thunder', 'fire', 'crickets', 'chimes']) {
+    for (const k of ['rain', 'thunder', 'fire', 'wind', 'waves', 'brown']) {
       if (map[k] != null) {
         this.vols[k] = clamp(Number(map[k]), 0, 100) / 100;
       }
@@ -1227,91 +1299,33 @@ class SoundscapeEngine {
     }
   }
 
-  _playBellVoice(freq, amp, decaySec, panVal, harmonicRatio) {
-    if (!this.ctx || !this.chimeBus) return;
-    const now = this.ctx.currentTime;
-
-    const osc1 = this.ctx.createOscillator();
-    osc1.type = 'sine';
-    osc1.frequency.setValueAtTime(freq, now);
-
-    const osc2 = this.ctx.createOscillator();
-    osc2.type = 'triangle';
-    osc2.frequency.setValueAtTime(freq * (harmonicRatio || 2.0), now);
-    osc2.detune.setValueAtTime((Math.random() - 0.5) * 6, now);
-
-    const g1 = this.ctx.createGain();
-    g1.gain.setValueAtTime(0.0001, now);
-    g1.gain.linearRampToValueAtTime(amp, now + 0.032);
-    g1.gain.exponentialRampToValueAtTime(0.0001, now + decaySec);
-
-    const g2 = this.ctx.createGain();
-    g2.gain.setValueAtTime(0.0001, now);
-    g2.gain.linearRampToValueAtTime(amp * 0.14, now + 0.018);
-    g2.gain.exponentialRampToValueAtTime(0.0001, now + decaySec * 0.42);
-
-    const out = this.ctx.createGain();
-    out.gain.value = 1.0;
-
-    osc1.connect(g1);
-    osc2.connect(g2);
-    g1.connect(out);
-    g2.connect(out);
-    this._connectPanned(out, clamp(panVal || 0, -0.75, 0.75), this.chimeBus);
-
-    osc1.start(now);
-    osc2.start(now);
-    osc1.stop(now + decaySec + 0.06);
-    osc2.stop(now + decaySec * 0.48 + 0.04);
-  }
-
-  playStellarChime(nx, isCompanion) {
-    if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.vols.chimes <= 0.01) return;
-    const nowMs = Date.now();
-    const minGap = isCompanion ? 1800 : 4800;
-    if (nowMs - this.lastChimeAt < minGap) return;
-    this.lastChimeAt = nowMs;
-
-    const idx = isCompanion
-      ? (4 + Math.floor(Math.random() * 5))
-      : Math.floor(Math.random() * this.scale.length);
-    const freq = this.scale[idx % this.scale.length];
-    const panVal = typeof nx === 'number' ? (nx * 2 - 1) * 0.62 : (Math.random() * 2 - 1) * 0.5;
-    const amp = (isCompanion ? 0.032 : 0.024) * this.vols.chimes;
-    this._playBellVoice(freq, amp, isCompanion ? 3.1 : 2.6, panVal, isCompanion ? 1.5 : 2.0);
-  }
-
+  // Subtle self-disposing warm confirmation cue when lighting/resting the anchor star
   playAnchorCue(lit) {
     if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
-    const level = Math.max(0.18, this.vols.chimes) * 0.032;
-    if (lit) {
-      this._playBellVoice(146.83, level * 0.9, 2.8, -0.15, 2.0);
-      setTimeout(() => {
-        if (this.enabled && this.ctx && this.ctx.state === 'running') {
-          this._playBellVoice(220.0, level * 0.85, 2.9, 0.15, 2.0);
-        }
-      }, 110);
-      setTimeout(() => {
-        if (this.enabled && this.ctx && this.ctx.state === 'running') {
-          this._playBellVoice(369.99, level * 0.65, 3.2, 0.0, 2.0);
-        }
-      }, 240);
-    } else {
-      this._playBellVoice(220.0, level * 0.72, 2.1, 0.1, 2.0);
-      setTimeout(() => {
-        if (this.enabled && this.ctx && this.ctx.state === 'running') {
-          this._playBellVoice(146.83, level * 0.78, 2.4, -0.1, 2.0);
-        }
-      }, 140);
-    }
+    const now = this.ctx.currentTime;
+    const notes = lit ? [196.0, 293.66] : [220.0, 146.83];
+    notes.forEach((freq, idx) => {
+      const start = now + idx * 0.09;
+      const dur = lit ? 1.55 : 1.15;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+
+      const env = this.ctx.createGain();
+      env.gain.setValueAtTime(0.0001, start);
+      env.gain.linearRampToValueAtTime(0.014, start + 0.045);
+      env.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+
+      osc.connect(env);
+      env.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + dur + 0.05);
+    });
   }
 
-  playSkyRipple(nx) {
-    if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.vols.chimes <= 0.01) return;
-    const freq = this.scale[2 + Math.floor(Math.random() * 6)];
-    const panVal = typeof nx === 'number' ? (nx * 2 - 1) * 0.65 : 0;
-    this._playBellVoice(freq, 0.016 * this.vols.chimes, 1.9, panVal, 3.0);
-  }
+  // Keep non-intrusive no-ops so background presence events never interrupt deep focus
+  playStellarChime() {}
+  playSkyRipple() {}
 }
 
 /* --------------------------------------------------------------------------
@@ -2601,20 +2615,23 @@ void main() {
   vec2 p = vUv * 2.0 - 1.0;
   float r2 = dot(p, p);
   if (r2 > 1.0) discard;
-  float r = sqrt(r2);
   float kind = vMeta.x;
 
   if (kind < 0.5) {
     // Photometric human star: pinpoint core + airy halo + delicate 4-point diffraction glint
+    float r = sqrt(r2);
     float core = exp(-r2 * 48.0);
     float inner = exp(-r2 * 11.5) * 0.58;
     float halo = exp(-r * 3.85) * 0.34 * (1.0 - r);
     float glintAmt = vMeta.y;
     float glint = 0.0;
     if (glintAmt > 0.01) {
-      float ax = exp(-abs(p.y) * 34.0) * exp(-abs(p.x) * 3.8);
-      float ay = exp(-abs(p.x) * 34.0) * exp(-abs(p.y) * 3.8);
-      glint = (ax + ay) * glintAmt * (1.0 - r) * 0.55;
+      vec2 ap = abs(p);
+      if (ap.y < 0.22 || ap.x < 0.22) {
+        float ax = ap.y < 0.22 ? exp(-ap.y * 34.0 - ap.x * 3.8) : 0.0;
+        float ay = ap.x < 0.22 ? exp(-ap.x * 34.0 - ap.y * 3.8) : 0.0;
+        glint = (ax + ay) * glintAmt * (1.0 - r) * 0.55;
+      }
     }
     float intensity = clamp(core + inner + halo + glint, 0.0, 1.35);
     vec3 col = mix(vColor.rgb, vec3(1.0, 0.99, 0.97), clamp(core * 0.85 + inner * 0.25, 0.0, 1.0));
@@ -2624,18 +2641,22 @@ void main() {
   }
 
   if (kind < 1.5) {
-    // Analytic anti-aliased thin celestial ring
+    // Analytic anti-aliased thin celestial ring (discard hollow center to save ~50% fillrate)
+    if (r2 < 0.45) discard;
+    float r = sqrt(r2);
     float thick = max(0.012, vMeta.y);
     float dist = abs(r - 0.86);
     float edge = 1.0 - smoothstep(thick * 0.35, thick * 1.45, dist);
-    float aura = exp(-abs(r - 0.86) * 14.0) * 0.22;
+    float aura = exp(-dist * 14.0) * 0.22;
     float a = clamp((edge + aura) * vColor.a, 0.0, 1.0);
     gl_FragColor = vec4(vColor.rgb * a, a);
     return;
   }
 
   if (kind < 2.5) {
-    // Expanding gossamer ripple / slew wave
+    // Expanding gossamer ripple / slew wave (discard hollow interior)
+    if (r2 < 0.25) discard;
+    float r = sqrt(r2);
     float thick = max(0.014, vMeta.y);
     float dist = abs(r - 0.92);
     float ring = 1.0 - smoothstep(thick * 0.3, thick * 1.6, dist);
@@ -2645,7 +2666,9 @@ void main() {
     return;
   }
 
-  // Hover celestial reticle: 4 delicate corner arcs
+  // Hover celestial reticle: 4 delicate corner arcs (discard hollow interior)
+  if (r2 < 0.48) discard;
+  float r = sqrt(r2);
   float dist = abs(r - 0.84);
   float ring = 1.0 - smoothstep(0.025, 0.075, dist);
   float corner = smoothstep(0.32, 0.52, abs(p.x * p.y) / max(0.001, r2));
@@ -2653,6 +2676,14 @@ void main() {
   gl_FragColor = vec4(vColor.rgb * a, a);
 }
 `;
+
+// Pre-allocated anchor mote descriptors (zero per-frame heap allocation)
+const ANCHOR_MOTES = [
+  { ring: 1, speed: 0.16, offset: 0.4, sz: 5.5, baseA: 0.42, litA: 0.52 },
+  { ring: 1, speed: 0.16, offset: 3.54, sz: 4.3, baseA: 0.30, litA: 0.45 },
+  { ring: 2, speed: -0.10, offset: 1.2, sz: 4.8, baseA: 0.26, litA: 0.46 },
+  { ring: 2, speed: -0.10, offset: 4.35, sz: 4.0, baseA: 0.22, litA: 0.38 }
+];
 
 class StarfieldRenderer {
   constructor(staticCanvas, canvas, options) {
@@ -2670,7 +2701,11 @@ class StarfieldRenderer {
     this.lastStepAt = performance.now();
     this.lastRenderAt = 0;
     this.lastPipRenderAt = 0;
+    this.boostUntil = performance.now() + 1400;
     this.errorThrottleAt = 0;
+    this._compPos = { x: 0, y: 0 };
+    this._glLineResDirty = true;
+    this._glQuadResDirty = true;
 
     this.width = Math.max(1, window.innerWidth);
     this.height = Math.max(1, window.innerHeight);
@@ -2993,18 +3028,29 @@ class StarfieldRenderer {
     }
   }
 
+  _boost(ms) {
+    this.boostUntil = Math.max(this.boostUntil, performance.now() + (ms || 1400));
+  }
+
   resize() {
     this.width = Math.max(1, window.innerWidth);
     this.height = Math.max(1, window.innerHeight);
-    this.dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    const rawDpr = window.devicePixelRatio || 1;
+    // Static backdrop paints once on resize: keep up to 2x crispness at 0 runtime cost
+    const staticDpr = Math.min(2, rawDpr);
+    // Live glowing starfield: cap at 1.25x on 4K/ultrawide (>2M px), 1.5x otherwise
+    const maxLiveDpr = (this.width * this.height > 2000000) ? 1.25 : 1.5;
+    this.dpr = Math.min(maxLiveDpr, rawDpr);
 
-    this.staticCanvas.width = Math.max(1, Math.floor(this.width * this.dpr));
-    this.staticCanvas.height = Math.max(1, Math.floor(this.height * this.dpr));
-    this.staticCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.staticCanvas.width = Math.max(1, Math.floor(this.width * staticDpr));
+    this.staticCanvas.height = Math.max(1, Math.floor(this.height * staticDpr));
+    this.staticCtx.setTransform(staticDpr, 0, 0, staticDpr, 0, 0);
     this._renderStaticLayer();
 
     this.canvas.width = Math.max(1, Math.floor(this.width * this.dpr));
     this.canvas.height = Math.max(1, Math.floor(this.height * this.dpr));
+    this._glLineResDirty = true;
+    this._glQuadResDirty = true;
 
     if (this.gl) {
       this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -3019,6 +3065,7 @@ class StarfieldRenderer {
 
   setLit(lit) {
     const next = !!lit;
+    this._boost(1800);
     if (next && !this.isLit) {
       this.ripples.push({
         nx: 0.5,
@@ -3053,10 +3100,12 @@ class StarfieldRenderer {
   }
 
   setHoveredTarget(target) {
+    if (target || this.hoveredTarget) this._boost(600);
     this.hoveredTarget = target || null;
   }
 
   triggerSkyRipple(clientX, clientY) {
+    this._boost(1800);
     const nx = clamp(clientX / Math.max(1, this.width), 0, 1);
     const ny = clamp(clientY / Math.max(1, this.height), 0, 1);
     if (this.ripples.length < 20) {
@@ -3076,7 +3125,7 @@ class StarfieldRenderer {
       const s = this.stars[i];
       const dx = (s.nx - nx) * this.width;
       const dy = (s.ny - ny) * this.height;
-      const d = Math.hypot(dx, dy);
+      const d = Math.sqrt(dx * dx + dy * dy);
       if (d < 220) {
         s.shimmerBoost = Math.max(s.shimmerBoost, (1 - d / 220) * 0.85);
       }
@@ -3136,9 +3185,19 @@ class StarfieldRenderer {
       this.rafId = null;
       if (document.hidden || (this.modalPaused && !this.pipActive)) return;
 
-      // Native silky refresh by default; optional calmMotion gently paces to ~30 FPS
-      const minInterval = this.calmMotion ? 32 : 0;
-      if (!minInterval || now - this.lastRenderAt >= minInterval) {
+      // Adaptive Frame Pacing:
+      // - 60 FPS during active interactions, ripples, slew waves, hover, or anchor lighting
+      // - 30 FPS smooth meditative cruise (stars drift ~1.5 px/s = 0.05 px/frame -> identical visuals, 50-80% less CPU/GPU)
+      // - 20 FPS in Calm Motion mode
+      const targetLit = this.isLit ? 1 : 0;
+      const interactive = now < this.boostUntil
+        || this.hoveredTarget !== null
+        || this.slewWaves.length > 0
+        || this.ripples.length > 0
+        || Math.abs(this.litBlend - targetLit) > 0.004;
+      const minInterval = this.calmMotion ? (interactive ? 24 : 48) : (interactive ? 15 : 32);
+
+      if (now - this.lastRenderAt >= minInterval) {
         try {
           const dt = clamp((now - this.lastStepAt) / 1000, 0, 0.1);
           this.lastStepAt = now;
@@ -3172,7 +3231,7 @@ class StarfieldRenderer {
     return n;
   }
 
-  _companionCoords(comp, w, h) {
+  _companionCoords(comp, w, h, out) {
     const cx = w * 0.5;
     const cy = h * 0.5;
     const rx = Math.max(64, w * 0.42);
@@ -3188,10 +3247,10 @@ class StarfieldRenderer {
     const py = cy + Math.sin(driftAng) * (innerPad + comp.radialT * ySpan);
     const padX = Math.min(34, w * 0.08);
     const padY = Math.min(48, h * 0.12);
-    return {
-      x: clamp(px, padX, Math.max(padX + 1, w - padX)),
-      y: clamp(py, padY, Math.max(padY + 1, h - padY))
-    };
+    const dest = out || { x: 0, y: 0 };
+    dest.x = clamp(px, padX, Math.max(padX + 1, w - padX));
+    dest.y = clamp(py, padY, Math.max(padY + 1, h - padY));
+    return dest;
   }
 
   upsertCompanion(peerId, lit) {
@@ -3479,7 +3538,7 @@ class StarfieldRenderer {
       const y = s.ny * h;
       const dx = x - cx;
       const dy = y - cy;
-      const dist = Math.max(24, Math.hypot(dx, dy));
+      const dist = Math.max(24, Math.sqrt(dx * dx + dy * dy));
       const orbitBias = this.litBlend * 0.25 + 0.12;
       const curVx = s.vx + (-dy / dist) * orbitBias;
       const curVy = s.vy + (dx / dist) * orbitBias;
@@ -3596,10 +3655,12 @@ class StarfieldRenderer {
     res.lineVerts = 0;
     res.quadCount = 0;
 
-    // 1. Constellation Filaments (smooth distance + horizon edge fade)
+    // 1. Constellation Filaments (fast AABB reject + smooth distance & horizon fade)
     if (this.showFilaments && !isSmall && this.stars.length > 1) {
       const maxDist = clamp(Math.min(w, h) * 0.165, 92, 175);
       const maxDistSq = maxDist * maxDist;
+      const invMaxDist = 1 / maxDist;
+      const litFactor = 0.14 + this.litBlend * 0.04;
       const n = this.stars.length;
 
       for (let i = 0; i < n; i += 1) {
@@ -3612,13 +3673,15 @@ class StarfieldRenderer {
           const b = this.stars[j];
           if (b.dissolving || b.layer !== a.layer || b.age < 0.7 || b.edgeFade < 0.05) continue;
           const bx = b.nx * w;
-          const by = b.ny * h;
           const dx = ax - bx;
+          if (dx > maxDist || dx < -maxDist) continue;
+          const by = b.ny * h;
           const dy = ay - by;
+          if (dy > maxDist || dy < -maxDist) continue;
           const dSq = dx * dx + dy * dy;
           if (dSq < maxDistSq) {
-            const distFade = 1.0 - Math.sqrt(dSq) / maxDist;
-            const alpha = distFade * distFade * a.edgeFade * b.edgeFade * (0.14 + this.litBlend * 0.04);
+            const distFade = 1.0 - Math.sqrt(dSq) * invMaxDist;
+            const alpha = distFade * distFade * a.edgeFade * b.edgeFade * litFactor;
             if (alpha > 0.008) {
               const r = (a.rgb[0] + b.rgb[0]) / 510;
               const g = (a.rgb[1] + b.rgb[1]) / 510;
@@ -3726,7 +3789,7 @@ class StarfieldRenderer {
     for (const comp of this.companions.values()) {
       const a = clamp(comp.alpha, 0, 1);
       if (a <= 0.01) continue;
-      const pos = this._companionCoords(comp, w, h);
+      const pos = this._companionCoords(comp, w, h, this._compPos);
       const breath = 0.5 + 0.5 * Math.sin(this.time * 0.85 + comp.phase);
       const lb = comp.litBlend;
 
@@ -3767,18 +3830,13 @@ class StarfieldRenderer {
     this._pushQuad(cx, cy, r1Half, ar, ag, ab, clamp(0.18 + lb * 0.28 + breath * 0.04, 0, 1), 1.0, clamp(1.3 / r1Half, 0.015, 0.06), 0);
     this._pushQuad(cx, cy, r2Half, 0.82, 0.88, 1.0, clamp(0.10 + lb * 0.16 + breath * 0.03, 0, 1), 1.0, clamp(1.05 / r2Half, 0.012, 0.05), 0);
 
-    const motes = [
-      { r: ring1R, speed: 0.16, offset: 0.4, sz: 5.5 * scale, alpha: 0.42 + lb * 0.52 },
-      { r: ring1R, speed: 0.16, offset: 3.54, sz: 4.3 * scale, alpha: 0.30 + lb * 0.45 },
-      { r: ring2R, speed: -0.10, offset: 1.2, sz: 4.8 * scale, alpha: 0.26 + lb * 0.46 },
-      { r: ring2R, speed: -0.10, offset: 4.35, sz: 4.0 * scale, alpha: 0.22 + lb * 0.38 }
-    ];
-    for (let i = 0; i < motes.length; i += 1) {
-      const m = motes[i];
+    for (let i = 0; i < ANCHOR_MOTES.length; i += 1) {
+      const m = ANCHOR_MOTES[i];
+      const rad = m.ring === 1 ? ring1R : ring2R;
       const ang = this.time * m.speed + m.offset;
-      const mx = cx + Math.cos(ang) * m.r;
-      const my = cy + Math.sin(ang) * m.r;
-      this._pushQuad(mx, my, m.sz, ar, ag, ab, clamp(m.alpha, 0, 1), 0.0, 0.0, 0);
+      const mx = cx + Math.cos(ang) * rad;
+      const my = cy + Math.sin(ang) * rad;
+      this._pushQuad(mx, my, m.sz * scale, ar, ag, ab, clamp(m.baseA + lb * m.litA, 0, 1), 0.0, 0.0, 0);
     }
 
     // 8. Hover Celestial Reticle (when inspecting a person-star)
@@ -3792,7 +3850,7 @@ class StarfieldRenderer {
         hy = ht.star.ny * h;
         hr = 16 * scale;
       } else if (ht.type === 'companion' && this.companions.has(ht.comp.id)) {
-        const pos = this._companionCoords(ht.comp, w, h);
+        const pos = this._companionCoords(ht.comp, w, h, this._compPos);
         hx = pos.x;
         hy = pos.y;
         hr = 22 * scale;
@@ -3813,7 +3871,10 @@ class StarfieldRenderer {
     if (res.lineVerts > 0) {
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.useProgram(res.lineProg);
-      gl.uniform2f(res.lineResLoc, w, h);
+      if (this._glLineResDirty) {
+        gl.uniform2f(res.lineResLoc, w, h);
+        this._glLineResDirty = false;
+      }
       gl.bindBuffer(gl.ARRAY_BUFFER, res.lineBuf);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, res.lineData.subarray(0, res.lineVerts * 6));
 
@@ -3828,7 +3889,10 @@ class StarfieldRenderer {
     if (res.quadCount > 0) {
       gl.blendFunc(gl.ONE, gl.ONE);
       gl.useProgram(res.quadProg);
-      gl.uniform2f(res.quadResLoc, w, h);
+      if (this._glQuadResDirty) {
+        gl.uniform2f(res.quadResLoc, w, h);
+        this._glQuadResDirty = false;
+      }
       gl.bindBuffer(gl.ARRAY_BUFFER, res.quadBuf);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, res.quadData.subarray(0, res.quadCount * 4 * 11));
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, res.quadIdxBuf);
@@ -4947,6 +5011,43 @@ function initApp() {
     }
   }
 
+  /* -- Custom Quiet Sky Select Dropdown for Relay Broker -- */
+  const peerBrokerDropdown = document.getElementById('peer-broker-dropdown');
+  const peerBrokerTrigger = document.getElementById('peer-broker-trigger');
+  const peerBrokerValueEl = document.getElementById('peer-broker-value');
+  const peerBrokerMenu = document.getElementById('peer-broker-menu');
+  const BROKER_LABELS = {
+    auto: 'Auto Failover (EMQX → HiveMQ)',
+    emqx: 'EMQX Public WSS (China-friendly)',
+    hivemq: 'HiveMQ Public WSS',
+    custom: 'Custom MQTT WSS URL'
+  };
+
+  function closeBrokerMenu() {
+    if (!peerBrokerMenu || !peerBrokerTrigger) return;
+    peerBrokerMenu.classList.add('hidden');
+    peerBrokerTrigger.setAttribute('aria-expanded', 'false');
+  }
+
+  function openBrokerMenu() {
+    if (!peerBrokerMenu || !peerBrokerTrigger) return;
+    peerBrokerMenu.classList.remove('hidden');
+    peerBrokerTrigger.setAttribute('aria-expanded', 'true');
+  }
+
+  function selectBrokerOption(val) {
+    if (!BROKER_LABELS[val]) return;
+    closeBrokerMenu();
+    settings.peerBroker = val;
+    if (settings.peerBroker !== 'custom') {
+      applyCompanionConfig();
+    } else {
+      saveSettings(settings);
+      syncCompanionControlsUI();
+      setTimeout(() => peerCustomBrokerInput.focus(), 40);
+    }
+  }
+
   /* -- Redesigned Shared Sky / Companion Controls -- */
   function syncCompanionControlsUI() {
     optCompanions.checked = !!settings.companionsEnabled;
@@ -4961,9 +5062,20 @@ function initApp() {
     paneRoomPrivate.classList.toggle('hidden', activeRoomMode !== 'private');
 
     peerRoomInput.value = settings.peerRoom || '';
-    peerBrokerSelect.value = settings.peerBroker || 'auto';
+    const brokerVal = BROKER_LABELS[settings.peerBroker] ? settings.peerBroker : 'auto';
+    peerBrokerSelect.value = brokerVal;
+    if (peerBrokerValueEl) {
+      peerBrokerValueEl.textContent = BROKER_LABELS[brokerVal];
+    }
+    if (peerBrokerMenu) {
+      peerBrokerMenu.querySelectorAll('.custom-select-option').forEach((opt) => {
+        const isSelected = opt.dataset.value === brokerVal;
+        opt.classList.toggle('active', isSelected);
+        opt.setAttribute('aria-selected', String(isSelected));
+      });
+    }
     peerCustomBrokerInput.value = settings.peerCustomBroker || '';
-    customBrokerWrap.classList.toggle('hidden', settings.peerBroker !== 'custom');
+    customBrokerWrap.classList.toggle('hidden', brokerVal !== 'custom');
   }
 
   function applyCompanionConfig() {
@@ -5033,14 +5145,66 @@ function initApp() {
     copyText(url, room ? `Invite link for "${room}" copied` : 'Observatory link copied');
   });
 
+  if (peerBrokerTrigger && peerBrokerMenu) {
+    peerBrokerTrigger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = peerBrokerMenu.classList.contains('hidden');
+      if (willOpen) openBrokerMenu();
+      else closeBrokerMenu();
+    });
+
+    peerBrokerTrigger.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        openBrokerMenu();
+        const opts = [...peerBrokerMenu.querySelectorAll('.custom-select-option')];
+        const curIdx = Math.max(0, opts.findIndex((o) => o.classList.contains('active')));
+        const nextIdx = e.key === 'ArrowDown' ? (curIdx + 1) % opts.length : (curIdx - 1 + opts.length) % opts.length;
+        opts[nextIdx].focus();
+      } else if (e.key === 'Escape') {
+        closeBrokerMenu();
+      }
+    });
+
+    peerBrokerMenu.addEventListener('click', (e) => {
+      const opt = e.target.closest('.custom-select-option');
+      if (!opt) return;
+      e.stopPropagation();
+      selectBrokerOption(opt.dataset.value);
+      peerBrokerTrigger.focus();
+    });
+
+    peerBrokerMenu.addEventListener('keydown', (e) => {
+      const opts = [...peerBrokerMenu.querySelectorAll('.custom-select-option')];
+      const idx = opts.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        opts[(idx + 1 + opts.length) % opts.length].focus();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        opts[(idx - 1 + opts.length) % opts.length].focus();
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        opts[0].focus();
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        opts[opts.length - 1].focus();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closeBrokerMenu();
+        peerBrokerTrigger.focus();
+      }
+    });
+
+    document.addEventListener('click', (e) => {
+      if (peerBrokerDropdown && !peerBrokerDropdown.contains(e.target)) {
+        closeBrokerMenu();
+      }
+    });
+  }
+
   peerBrokerSelect.addEventListener('change', () => {
-    settings.peerBroker = peerBrokerSelect.value;
-    if (settings.peerBroker !== 'custom') {
-      applyCompanionConfig();
-    } else {
-      saveSettings(settings);
-      syncCompanionControlsUI();
-    }
+    selectBrokerOption(peerBrokerSelect.value);
   });
 
   document.getElementById('btn-apply-broker').addEventListener('click', () => {
@@ -5148,14 +5312,14 @@ function initApp() {
     showToast('Custom library endpoint updated');
   });
 
-  /* -- 6-Channel Curated Soundscape Controls & Presets -- */
+  /* -- 6-Channel Curated Stereo Soundscape Controls & Presets -- */
   const SOUND_CHANNELS = [
-    { key: 'air', setting: 'volAir', sliderId: 'vol-air', valId: 'val-air', fallback: 40 },
-    { key: 'rain', setting: 'volRain', sliderId: 'vol-rain', valId: 'val-rain', fallback: 45 },
-    { key: 'thunder', setting: 'volThunder', sliderId: 'vol-thunder', valId: 'val-thunder', fallback: 30 },
-    { key: 'fire', setting: 'volFire', sliderId: 'vol-fire', valId: 'val-fire', fallback: 55 },
-    { key: 'crickets', setting: 'volCrickets', sliderId: 'vol-crickets', valId: 'val-crickets', fallback: 40 },
-    { key: 'chimes', setting: 'volChimes', sliderId: 'vol-chimes', valId: 'val-chimes', fallback: 25 }
+    { key: 'rain', setting: 'volRain', sliderId: 'vol-rain', valId: 'val-rain', fallback: 55 },
+    { key: 'thunder', setting: 'volThunder', sliderId: 'vol-thunder', valId: 'val-thunder', fallback: 25 },
+    { key: 'fire', setting: 'volFire', sliderId: 'vol-fire', valId: 'val-fire', fallback: 45 },
+    { key: 'wind', setting: 'volWind', sliderId: 'vol-wind', valId: 'val-wind', fallback: 35 },
+    { key: 'waves', setting: 'volWaves', sliderId: 'vol-waves', valId: 'val-waves', fallback: 55 },
+    { key: 'brown', setting: 'volBrown', sliderId: 'vol-brown', valId: 'val-brown', fallback: 50 }
   ];
   const lastNonZeroVol = {};
   const soundPresetTabs = document.getElementById('sound-preset-tabs');
@@ -5197,8 +5361,9 @@ function initApp() {
     if (soundPresetTabs) {
       soundPresetTabs.querySelectorAll('[data-sound-preset]').forEach((btn) => {
         const p = SOUND_PRESETS[btn.dataset.soundPreset];
-        const matches = p && SOUND_CHANNELS.every((ch) => Number(settings[ch.setting] || 0) === p[ch.key]);
-        btn.classList.toggle('active', Boolean(matches));
+        const matches = Boolean(p && SOUND_CHANNELS.every((ch) => Number(settings[ch.setting] || 0) === p[ch.key]));
+        btn.classList.toggle('active', matches);
+        btn.setAttribute('aria-pressed', String(matches));
       });
     }
   }
@@ -5304,6 +5469,7 @@ function initApp() {
   }
 
   function closeSettings() {
+    closeBrokerMenu();
     settingsBackdrop.classList.add('hidden');
     settingsDrawer.classList.add('hidden');
     resetIdleFade();

@@ -210,7 +210,6 @@ body.wco-active .pwa-titlebar {
   pointer-events: none;
   opacity: 0;
   transition: opacity 1.4s cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: opacity;
   background:
     radial-gradient(ellipse 82% 46% at 50% 104%, rgba(214, 158, 88, 0.17) 0%, rgba(140, 96, 52, 0.07) 48%, transparent 80%),
     radial-gradient(circle at 50% 50%, rgba(240, 207, 147, 0.055) 0%, transparent 46%);
@@ -858,15 +857,65 @@ body.ui-idle .hud-bottom:hover {
   border-top: 1px solid var(--border-subtle);
 }
 
-.segmented.full-width {
+/* Unified Segmented Control (Shared Sky, Soundscape Presets, Observatory Log) */
+.segmented {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--r-ctrl);
+  border: 1px solid var(--border-default);
+  background: var(--surface-inset);
+}
+
+.seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px var(--sp-3);
+  border: 1px solid transparent;
+  border-radius: var(--r-inner);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.seg-btn:hover {
+  color: var(--text-primary);
+  background: rgba(214, 228, 255, 0.04);
+}
+
+.seg-btn.active {
+  background: var(--accent-bg);
+  border-color: rgba(240, 207, 147, 0.28);
+  color: var(--accent-text);
+}
+
+.segmented.full-width,
+.segmented.preset-tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
   width: 100%;
 }
 
-.segmented.full-width .seg-btn {
-  text-align: center;
+.segmented.full-width {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.segmented.preset-tabs {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.segmented.full-width .seg-btn,
+.segmented.preset-tabs .seg-btn {
+  width: 100%;
+  min-width: 0;
   padding: 7px var(--sp-2);
+  text-align: center;
 }
 
 .room-pane {
@@ -956,12 +1005,20 @@ body.ui-idle .hud-bottom:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--sp-2);
   font-size: var(--text-sm);
+  line-height: 1;
   color: var(--text-muted);
   cursor: pointer;
   user-select: none;
-  padding: 2px 0;
+  padding: 4px 0;
   transition: color 0.16s ease;
+}
+
+.advanced-summary > span:first-child,
+.advanced-meta {
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
 }
 
 .advanced-summary::-webkit-details-marker {
@@ -975,11 +1032,15 @@ body.ui-idle .hud-bottom:hover {
 .advanced-meta-wrap {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  line-height: 1;
 }
 
 .advanced-meta {
-  font-size: var(--text-xs);
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--text-sm);
+  line-height: 1;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -1020,18 +1081,6 @@ body.ui-idle .hud-bottom:hover {
   display: flex;
   flex-direction: column;
   gap: var(--sp-4);
-}
-
-.preset-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  width: 100%;
-}
-
-.preset-tabs .seg-btn {
-  padding: 6px var(--sp-1);
-  text-align: center;
-  white-space: nowrap;
 }
 
 .sound-mixer-list {
@@ -1260,19 +1309,133 @@ body.ui-idle .hud-bottom:hover {
   box-shadow: 0 0 0 2px rgba(240, 207, 147, 0.16);
 }
 
-.select-input {
-  appearance: none;
-  -webkit-appearance: none;
-  padding-right: 34px;
-  cursor: pointer;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4.5 6.25L8 9.75L11.5 6.25' stroke='%239cb0d4' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 12px center;
+/* Unified Custom Select Dropdown (Matches Source Popover & Obsidian Panels) */
+.custom-select {
+  position: relative;
+  width: 100%;
 }
 
-.select-input option {
-  background: var(--bg-elevated);
+.custom-select-trigger {
+  width: 100%;
+  height: var(--ctrl-h);
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-ctrl);
+  border: 1px solid var(--border-default);
+  background: var(--surface-inset);
   color: var(--text-primary);
+  font-size: var(--text-md);
+  font-weight: 400;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.custom-select-trigger:hover {
+  border-color: var(--border-strong);
+  background: rgba(11, 16, 31, 0.78);
+}
+
+.custom-select-trigger[aria-expanded="true"] {
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 2px rgba(240, 207, 147, 0.16);
+}
+
+.custom-select-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.select-chevron {
+  width: 14px;
+  height: 14px;
+  color: var(--text-muted);
+  transition: transform 0.2s ease, color 0.16s ease;
+}
+
+.custom-select-trigger[aria-expanded="true"] .select-chevron {
+  transform: rotate(180deg);
+  color: var(--accent);
+}
+
+.custom-select-menu {
+  margin-top: var(--sp-2);
+  padding: 4px;
+  border-radius: var(--r-card);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-panel);
+  box-shadow: var(--shadow-float), var(--specular);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.custom-select-option {
+  width: 100%;
+  padding: 9px var(--sp-3);
+  border: 1px solid transparent;
+  border-radius: var(--r-inner);
+  background: transparent;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.custom-select-option:hover {
+  background: var(--surface-hover);
+}
+
+.custom-select-option.active {
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+}
+
+.option-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.option-title {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+.custom-select-option.active .option-title {
+  color: var(--accent-text);
+}
+
+.option-sub {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+
+.option-check {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.custom-select-option.active .option-check {
+  opacity: 1;
 }
 
 .field-hint {
@@ -1535,36 +1698,6 @@ kbd {
   align-items: center;
   gap: var(--sp-3);
   flex-wrap: wrap;
-}
-
-.segmented {
-  display: inline-flex;
-  padding: 3px;
-  border-radius: var(--r-ctrl);
-  border: 1px solid var(--border-default);
-  background: var(--surface-inset);
-}
-
-.seg-btn {
-  padding: 6px var(--sp-3);
-  border: none;
-  border-radius: var(--r-inner);
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  line-height: 1.2;
-  cursor: pointer;
-  transition: background 0.16s ease, color 0.16s ease;
-}
-
-.seg-btn:hover {
-  color: var(--text-primary);
-}
-
-.seg-btn.active {
-  background: var(--accent-bg);
-  color: var(--accent-text);
 }
 
 .period-nav {
@@ -2183,7 +2316,7 @@ kbd {
   }
 
   .text-input,
-  .select-input,
+  .custom-select-trigger,
   .form-field input {
     height: 44px;
     font-size: 16px;
