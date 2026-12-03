@@ -1,47 +1,25 @@
 /* ==========================================================================
-   Quiet Sky — Nocturnal Deep Focus Observatory (PWA v3 · Low-CPU / Low-RAM)
-   Pure client-side ES2020 JavaScript, zero external runtime dependencies.
+   Quiet Sky v4 — Nocturnal Focus Observatory (Zero-Dependency PWA)
+   - Zero-CPU static sky dome + GPU-composited warm hearth + static astrolabe
+   - Low-power WebGL analytic starfield renderer (automatic 2D fallback)
+   - Polled lightweight presence feeds (zero 100-msg/s SSE CPU burn)
+   - Seamless horizon edge fading (zero border teleporting)
+   - Interactive human star whispers, companion resonance arcs & sky ripples
+   - Spacious Web Audio acoustic soundscape with realistic rain & stereo chimes
    ========================================================================== */
 
 'use strict';
 
 /* --------------------------------------------------------------------------
-   1. CONFIG, PERFORMANCE PROFILES, SOURCES & SAFE UTILITIES
+   1. CONFIG, SPECTRAL PALETTE, SOURCES & SAFE UTILITIES
    -------------------------------------------------------------------------- */
 
 const STORAGE_KEYS = {
-  SETTINGS: 'quiet_sky_settings_v4',
-  SETTINGS_LEGACY: 'quiet_sky_settings_v3',
-  SETTINGS_LEGACY2: 'quiet_sky_settings_v2',
+  SETTINGS: 'quiet_sky_settings_v5',
+  SETTINGS_LEGACY: 'quiet_sky_settings_v4',
+  SETTINGS_LEGACY2: 'quiet_sky_settings_v3',
   SESSIONS: 'quiet_sky_sessions_v1',
   ACTIVE_SESSION: 'quiet_sky_active_session_v1'
-};
-
-const PERF_PROFILES = {
-  eco: {
-    id: 'eco',
-    fps: 20,
-    pipFps: 12,
-    maxDpr: 1,
-    maxStars: 58,
-    dustCount: 42
-  },
-  balanced: {
-    id: 'balanced',
-    fps: 30,
-    pipFps: 15,
-    maxDpr: 1.5,
-    maxStars: 82,
-    dustCount: 64
-  },
-  smooth: {
-    id: 'smooth',
-    fps: 60,
-    pipFps: 20,
-    maxDpr: 2,
-    maxStars: 110,
-    dustCount: 85
-  }
 };
 
 const MQTT_BROKERS = {
@@ -57,24 +35,25 @@ const MQTT_BROKERS = {
   }
 };
 
+// Curated astronomical blackbody & aurora palette (harmonious starlight hues)
 const SOURCES = {
   auto: {
     id: 'auto',
     name: 'Auto Constellation',
     shortName: 'Auto Constellation',
     badge: 'Recommended',
-    desc: 'Smart low-overhead cascade: Wikimedia SSE with automatic China failover to Codeforces & Academic Stack Exchange.',
-    color: '#c8dcff',
-    rgb: [200, 220, 255]
+    desc: 'Low-overhead cascade: Wikimedia edits with automatic failover to Codeforces & Stack Exchange.',
+    color: '#dce8ff',
+    rgb: [220, 232, 255]
   },
   wikimedia: {
     id: 'wikimedia',
     name: 'Wikimedia Live Edits',
     shortName: 'Wikimedia',
-    badge: 'Real-time SSE',
-    desc: 'Human edits across Wikipedia, Wikidata & Wiktionary as they happen worldwide.',
-    color: '#a8d1ff',
-    rgb: [168, 209, 255]
+    badge: 'Global Edits',
+    desc: 'Real human edits across multilingual Wikipedia editions via lightweight REST polling.',
+    color: '#9ec8ff',
+    rgb: [158, 200, 255]
   },
   codeforces: {
     id: 'codeforces',
@@ -82,8 +61,8 @@ const SOURCES = {
     shortName: 'Codeforces',
     badge: 'China-friendly',
     desc: 'Live competitive programming & algorithm problem submissions via JSONP.',
-    color: '#8de4d8',
-    rgb: [141, 228, 216]
+    color: '#84ddd0',
+    rgb: [132, 221, 208]
   },
   stackexchange: {
     id: 'stackexchange',
@@ -91,26 +70,26 @@ const SOURCES = {
     shortName: 'Stack Exchange',
     badge: 'Math & Physics',
     desc: 'Active questions & answers across Math, Physics, Academia, TeX, and CS.',
-    color: '#c5b3ff',
-    rgb: [197, 179, 255]
+    color: '#a8d8ea',
+    rgb: [168, 216, 234]
   },
   crossref: {
     id: 'crossref',
-    name: 'Crossref Academic Deposits',
+    name: 'Crossref Research',
     shortName: 'Crossref',
-    badge: 'Research',
+    badge: 'Scholarship',
     desc: 'Newly deposited scholarly papers, preprints, and research DOIs worldwide.',
-    color: '#f7d794',
-    rgb: [247, 215, 148]
+    color: '#f5d692',
+    rgb: [245, 214, 146]
   },
   hackernews: {
     id: 'hackernews',
     name: 'Hacker News Live',
     shortName: 'Hacker News',
-    badge: 'Live Feed',
-    desc: 'Active technical discussions, essays, and builder profiles via Firebase REST.',
-    color: '#f6ad7b',
-    rgb: [246, 173, 123]
+    badge: 'Builders',
+    desc: 'Active technical discussions, essays, and builder activity via Firebase REST.',
+    color: '#f2b086',
+    rgb: [242, 176, 134]
   },
   custom: {
     id: 'custom',
@@ -118,17 +97,17 @@ const SOURCES = {
     shortName: 'Custom Library',
     badge: 'Occupancy JSON',
     desc: 'Poll a public CORS-enabled library headcount JSON endpoint or personal proxy.',
-    color: '#9ae6b4',
-    rgb: [154, 230, 180]
+    color: '#96dfb2',
+    rgb: [150, 223, 178]
   },
   circadian: {
     id: 'circadian',
     name: 'Offline Circadian Sky',
     shortName: 'Circadian Sky',
     badge: '100% Offline',
-    desc: 'Zero-network ambient observatory paced by global daytime & midnight rhythms.',
-    color: '#dce7ff',
-    rgb: [220, 231, 255]
+    desc: 'Zero-network ambient observatory paced by global evening, midnight, and dawn zones.',
+    color: '#e6ecf8',
+    rgb: [230, 236, 248]
   }
 };
 
@@ -143,6 +122,10 @@ const SOURCE_ORDER = [
   'circadian'
 ];
 
+const PREFERS_REDUCED = Boolean(
+  window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+);
+
 const DEFAULT_SETTINGS = {
   source: 'auto',
   customUrl: '',
@@ -151,8 +134,9 @@ const DEFAULT_SETTINGS = {
   peerRoom: '',
   peerBroker: 'auto',
   peerCustomBroker: '',
-  perfMode: 'eco',
   showFilaments: true,
+  showMeridian: true,
+  calmMotion: PREFERS_REDUCED,
   showMurmur: false,
   showElapsed: false,
   soundEnabled: false,
@@ -164,6 +148,11 @@ const DEFAULT_SETTINGS = {
 function clamp(v, min, max) {
   if (!Number.isFinite(v)) return min;
   return v < min ? min : (v > max ? max : v);
+}
+
+function smoothstep(edge0, edge1, x) {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
 }
 
 function safeRadius(r) {
@@ -214,6 +203,14 @@ function formatHours(ms) {
 function formatTimeHM(ts) {
   const d = new Date(ts);
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+function formatAgo(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  if (s < 5) return 'just kindled';
+  if (s < 60) return `${s}s ago`;
+  const m = Math.floor(s / 60);
+  return `${m}m ago`;
 }
 
 function escapeHtml(str) {
@@ -317,12 +314,11 @@ function loadSettings() {
     if (!['auto', 'emqx', 'hivemq', 'custom'].includes(merged.peerBroker)) {
       merged.peerBroker = 'auto';
     }
-    if (!PERF_PROFILES[merged.perfMode]) {
-      merged.perfMode = 'eco';
-    }
     merged.volAir = clamp(Number(merged.volAir), 0, 100);
     merged.volRain = clamp(Number(merged.volRain), 0, 100);
     merged.volChimes = clamp(Number(merged.volChimes), 0, 100);
+    merged.showMeridian = merged.showMeridian !== false;
+    merged.calmMotion = Boolean(merged.calmMotion);
     return merged;
   } catch (_) {
     return Object.assign({}, DEFAULT_SETTINGS);
@@ -399,8 +395,7 @@ class SessionStore {
     this.activeStart = Date.now();
     this.activeSource = sourceId || 'auto';
     this._writeCheckpoint();
-    // 10s checkpoint interval is plenty for crash recovery while cutting storage writes in half
-    this.checkpointTimer = setInterval(() => this._writeCheckpoint(), 10000);
+    this.checkpointTimer = setInterval(() => this._writeCheckpoint(), 15000);
   }
 
   _writeCheckpoint() {
@@ -613,7 +608,7 @@ class SessionStore {
   exportJSON() {
     return JSON.stringify({
       app: 'Quiet Sky',
-      version: 3,
+      version: 4,
       exportedAt: new Date().toISOString(),
       sessions: this.sessions
     }, null, 2);
@@ -658,9 +653,13 @@ class SessionStore {
 }
 
 /* --------------------------------------------------------------------------
-   3. LOW-CPU / LOW-RAM WEB AUDIO SOUNDSCAPE ENGINE
-      - Suspends AudioContext completely when muted (0% audio thread CPU)
-      - Compact 2.5s mono crossfaded noise buffers (~65% less RAM)
+   3. ACOUSTIC OBSERVATORY WEB AUDIO SOUNDSCAPE ENGINE
+      - Coprime loop buffers (4.1s brown, 4.7s pink) prevent audible loop seam
+      - Breathing Night Air (warm floor + slow LFO high altitude breeze)
+      - Realistic Soft Rain (filtered pink bed + bandpass noise-burst droplets)
+      - Celestial Chimes (D-Lydian harmonic glass-felt bells + stereo damped delay)
+      - Tactile focus cues for lighting/resting star & sky ripples
+      - Full AudioContext.suspend() when muted (0% audio CPU)
    -------------------------------------------------------------------------- */
 
 class SoundscapeEngine {
@@ -669,6 +668,8 @@ class SoundscapeEngine {
     this.masterGain = null;
     this.airGain = null;
     this.rainGain = null;
+    this.chimeBus = null;
+    this.dropNoiseBuf = null;
     this.enabled = false;
     this.volAir = (settings.volAir || 45) / 100;
     this.volRain = (settings.volRain || 25) / 100;
@@ -676,7 +677,8 @@ class SoundscapeEngine {
     this.lastChimeAt = 0;
     this.rainDropTimer = null;
     this.suspendTimer = null;
-    this.pentatonic = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33, 659.25];
+    // Warm nocturnal D-Lydian / Maj9 voicings (Hz)
+    this.scale = [293.66, 329.63, 369.99, 440.00, 493.88, 554.37, 587.33, 659.25, 739.99, 880.00];
   }
 
   _ensureContext() {
@@ -691,62 +693,149 @@ class SoundscapeEngine {
     this.masterGain.gain.value = 0.0001;
     this.masterGain.connect(ctx.destination);
 
-    // Compact 2.5s mono buffers (seamless loop crossfade) cut audio RAM by ~65%
-    const airBuf = this._createSeamlessMonoNoise(ctx, 2.5, 'brown');
+    // 1. Night Air: warm lowpass brown floor + subtle breathing altitude breeze
+    const airBuf = this._createSeamlessNoise(ctx, 4.1, 'brown');
     const airSrc = ctx.createBufferSource();
     airSrc.buffer = airBuf;
     airSrc.loop = true;
 
-    const airFilter = ctx.createBiquadFilter();
-    airFilter.type = 'lowpass';
-    airFilter.frequency.value = 260;
-    airFilter.Q.value = 0.7;
+    const airLow = ctx.createBiquadFilter();
+    airLow.type = 'lowpass';
+    airLow.frequency.value = 185;
+    airLow.Q.value = 0.65;
+
+    const airBreeze = ctx.createBiquadFilter();
+    airBreeze.type = 'bandpass';
+    airBreeze.frequency.value = 390;
+    airBreeze.Q.value = 1.4;
+
+    const breezeLfo = ctx.createOscillator();
+    breezeLfo.type = 'sine';
+    breezeLfo.frequency.value = 0.055; // ~18s gentle breathing cycle
+    const breezeLfoDepth = ctx.createGain();
+    breezeLfoDepth.gain.value = 95;
+    breezeLfo.connect(breezeLfoDepth);
+    breezeLfoDepth.connect(airBreeze.frequency);
+    breezeLfo.start();
+
+    const breezeGain = ctx.createGain();
+    breezeGain.gain.value = 0.22;
 
     this.airGain = ctx.createGain();
-    this.airGain.gain.value = this.volAir * 0.24;
+    this.airGain.gain.value = this.volAir * 0.26;
 
-    airSrc.connect(airFilter);
-    airFilter.connect(this.airGain);
+    airSrc.connect(airLow);
+    airLow.connect(this.airGain);
+    airSrc.connect(airBreeze);
+    airBreeze.connect(breezeGain);
+    breezeGain.connect(this.airGain);
     this.airGain.connect(this.masterGain);
     airSrc.start();
 
-    const rainBuf = this._createSeamlessMonoNoise(ctx, 2.5, 'pink');
+    // 2. Soft Rain: coprime 4.7s warm pink noise bed + subtle stereo width
+    const rainBuf = this._createSeamlessNoise(ctx, 4.7, 'pink');
     const rainSrc = ctx.createBufferSource();
     rainSrc.buffer = rainBuf;
     rainSrc.loop = true;
 
     const rainHP = ctx.createBiquadFilter();
     rainHP.type = 'highpass';
-    rainHP.frequency.value = 520;
+    rainHP.frequency.value = 640;
 
     const rainLP = ctx.createBiquadFilter();
     rainLP.type = 'lowpass';
-    rainLP.frequency.value = 2600;
+    rainLP.frequency.value = 3100;
+
+    const rainWarm = ctx.createBiquadFilter();
+    rainWarm.type = 'peaking';
+    rainWarm.frequency.value = 1600;
+    rainWarm.Q.value = 0.8;
+    rainWarm.gain.value = -3.5;
 
     this.rainGain = ctx.createGain();
-    this.rainGain.gain.value = this.volRain * 0.12;
+    this.rainGain.gain.value = this.volRain * 0.13;
 
     rainSrc.connect(rainHP);
     rainHP.connect(rainLP);
-    rainLP.connect(this.rainGain);
+    rainLP.connect(rainWarm);
+    rainWarm.connect(this.rainGain);
     this.rainGain.connect(this.masterGain);
     rainSrc.start();
+
+    // Compact 0.45s white noise buffer for realistic raindrop micro-impulses
+    this.dropNoiseBuf = this._createSeamlessNoise(ctx, 0.45, 'white');
+
+    // 3. Shared Celestial Shimmer Bus (lightweight stereo damped feedback delay)
+    this.chimeBus = ctx.createGain();
+    this.chimeBus.gain.value = 1.0;
+    this.chimeBus.connect(this.masterGain);
+
+    const delayL = ctx.createDelay(1.0);
+    delayL.delayTime.value = 0.37;
+    const delayR = ctx.createDelay(1.0);
+    delayR.delayTime.value = 0.53;
+
+    const dampL = ctx.createBiquadFilter();
+    dampL.type = 'lowpass';
+    dampL.frequency.value = 1750;
+    const dampR = ctx.createBiquadFilter();
+    dampR.type = 'lowpass';
+    dampR.frequency.value = 1550;
+
+    const fbL = ctx.createGain();
+    fbL.gain.value = 0.30;
+    const fbR = ctx.createGain();
+    fbR.gain.value = 0.28;
+
+    const wetGain = ctx.createGain();
+    wetGain.gain.value = 0.34;
+
+    // Cross-coupled ping-pong space
+    this.chimeBus.connect(delayL);
+    delayL.connect(dampL);
+    dampL.connect(fbL);
+    fbL.connect(delayR);
+    delayR.connect(dampR);
+    dampR.connect(fbR);
+    fbR.connect(delayL);
+
+    if (typeof ctx.createStereoPanner === 'function') {
+      const panL = ctx.createStereoPanner();
+      panL.pan.value = -0.45;
+      const panR = ctx.createStereoPanner();
+      panR.pan.value = 0.45;
+      dampL.connect(panL);
+      dampR.connect(panR);
+      panL.connect(wetGain);
+      panR.connect(wetGain);
+    } else {
+      dampL.connect(wetGain);
+      dampR.connect(wetGain);
+    }
+    wetGain.connect(this.masterGain);
 
     return true;
   }
 
-  _createSeamlessMonoNoise(ctx, seconds, kind) {
+  _createSeamlessNoise(ctx, seconds, kind) {
     const len = Math.floor(ctx.sampleRate * seconds);
-    const fade = Math.min(2048, Math.floor(len * 0.05));
+    const fade = Math.min(3072, Math.floor(len * 0.06));
     const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = buffer.getChannelData(0);
+
+    if (kind === 'white') {
+      for (let i = 0; i < len; i += 1) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      return buffer;
+    }
 
     if (kind === 'brown') {
       let last = 0;
       for (let i = 0; i < len; i += 1) {
         const white = Math.random() * 2 - 1;
-        last = (last + 0.02 * white) / 1.02;
-        data[i] = last * 3.2;
+        last = (last + 0.018 * white) / 1.018;
+        data[i] = clamp(last * 3.4, -0.95, 0.95);
       }
     } else {
       let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
@@ -758,14 +847,14 @@ class SoundscapeEngine {
         b3 = 0.86650 * b3 + w * 0.3104856;
         b4 = 0.55000 * b4 + w * 0.5329522;
         b5 = -0.7616 * b5 - w * 0.0168980;
-        data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.06;
+        data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.058;
         b6 = w * 0.115926;
       }
     }
 
-    // Crossfade seam for click-free looping
+    // Cosine crossfade seam for seamless looping
     for (let i = 0; i < fade; i += 1) {
-      const t = i / fade;
+      const t = 0.5 - 0.5 * Math.cos((i / fade) * Math.PI);
       data[i] = data[i] * t + data[len - fade + i] * (1 - t);
     }
     return buffer;
@@ -788,52 +877,67 @@ class SoundscapeEngine {
       }
       const now = this.ctx.currentTime;
       this.masterGain.gain.cancelScheduledValues(now);
-      this.masterGain.gain.setTargetAtTime(1.0, now, 0.25);
-      this._syncRainMicroDrops();
+      this.masterGain.gain.setTargetAtTime(1.0, now, 0.28);
+      this._syncRainDrops();
     } else if (this.ctx && this.masterGain) {
       const now = this.ctx.currentTime;
       this.masterGain.gain.cancelScheduledValues(now);
       this.masterGain.gain.setTargetAtTime(0.0001, now, 0.12);
-      this._stopRainMicroDrops();
-      // Fully suspend the audio graph once faded out -> 0% audio CPU
+      this._stopRainDrops();
       this.suspendTimer = setTimeout(() => {
         this.suspendTimer = null;
         if (!this.enabled && this.ctx && this.ctx.state === 'running') {
           this.ctx.suspend().catch(() => {});
         }
-      }, 360);
+      }, 380);
     }
     return this.enabled;
   }
 
-  _syncRainMicroDrops() {
+  _syncRainDrops() {
     if (!this.enabled || this.volRain <= 0.02) {
-      this._stopRainMicroDrops();
+      this._stopRainDrops();
       return;
     }
     if (this.rainDropTimer) return;
+    // Soft bandpass-filtered noise-burst ticks mimic distant rain on leaves/glass
     this.rainDropTimer = setInterval(() => {
-      if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.volRain <= 0.02) return;
-      if (Math.random() > 0.55) return;
+      if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.volRain <= 0.02 || !this.dropNoiseBuf) return;
+      if (Math.random() > 0.62) return;
+
       const now = this.ctx.currentTime;
-      const osc = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      osc.type = 'sine';
-      const baseFreq = 900 + Math.random() * 1400;
-      osc.frequency.setValueAtTime(baseFreq, now);
-      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.45, now + 0.045);
-      const peak = 0.0045 * this.volRain;
-      g.gain.setValueAtTime(0.0001, now);
-      g.gain.linearRampToValueAtTime(peak, now + 0.006);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
-      osc.connect(g);
-      g.connect(this.masterGain);
-      osc.start(now);
-      osc.stop(now + 0.06);
-    }, 700);
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.dropNoiseBuf;
+      const offset = Math.random() * 0.32;
+
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1800 + Math.random() * 2800;
+      bp.Q.value = 3.2 + Math.random() * 2.5;
+
+      const env = this.ctx.createGain();
+      const dur = 0.016 + Math.random() * 0.018;
+      const peak = (0.012 + Math.random() * 0.014) * this.volRain;
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(peak, now + 0.0025);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+      src.connect(bp);
+      bp.connect(env);
+      if (typeof this.ctx.createStereoPanner === 'function') {
+        const pan = this.ctx.createStereoPanner();
+        pan.pan.value = (Math.random() * 2 - 1) * 0.72;
+        env.connect(pan);
+        pan.connect(this.masterGain);
+      } else {
+        env.connect(this.masterGain);
+      }
+
+      src.start(now, offset, dur + 0.01);
+    }, 340);
   }
 
-  _stopRainMicroDrops() {
+  _stopRainDrops() {
     if (this.rainDropTimer) {
       clearInterval(this.rainDropTimer);
       this.rainDropTimer = null;
@@ -846,40 +950,111 @@ class SoundscapeEngine {
     this.volChimes = clamp(chimesPct, 0, 100) / 100;
     if (this.ctx) {
       const now = this.ctx.currentTime;
-      if (this.airGain) this.airGain.gain.setTargetAtTime(this.volAir * 0.24, now, 0.15);
-      if (this.rainGain) this.rainGain.gain.setTargetAtTime(this.volRain * 0.12, now, 0.15);
+      if (this.airGain) this.airGain.gain.setTargetAtTime(this.volAir * 0.26, now, 0.16);
+      if (this.rainGain) this.rainGain.gain.setTargetAtTime(this.volRain * 0.13, now, 0.16);
     }
-    this._syncRainMicroDrops();
+    this._syncRainDrops();
   }
 
-  playStellarChime() {
+  _playBellVoice(freq, amp, decaySec, panVal, harmonicRatio) {
+    if (!this.ctx || !this.chimeBus) return;
+    const now = this.ctx.currentTime;
+
+    const osc1 = this.ctx.createOscillator();
+    osc1.type = 'sine';
+    osc1.frequency.setValueAtTime(freq, now);
+
+    const osc2 = this.ctx.createOscillator();
+    osc2.type = 'triangle';
+    osc2.frequency.setValueAtTime(freq * (harmonicRatio || 2.0), now);
+    osc2.detune.setValueAtTime((Math.random() - 0.5) * 6, now);
+
+    const g1 = this.ctx.createGain();
+    g1.gain.setValueAtTime(0.0001, now);
+    g1.gain.linearRampToValueAtTime(amp, now + 0.032);
+    g1.gain.exponentialRampToValueAtTime(0.0001, now + decaySec);
+
+    const g2 = this.ctx.createGain();
+    g2.gain.setValueAtTime(0.0001, now);
+    g2.gain.linearRampToValueAtTime(amp * 0.14, now + 0.018);
+    g2.gain.exponentialRampToValueAtTime(0.0001, now + decaySec * 0.42);
+
+    const out = this.ctx.createGain();
+    out.gain.value = 1.0;
+
+    osc1.connect(g1);
+    osc2.connect(g2);
+    g1.connect(out);
+    g2.connect(out);
+
+    if (typeof this.ctx.createStereoPanner === 'function') {
+      const pan = this.ctx.createStereoPanner();
+      pan.pan.value = clamp(panVal || 0, -0.75, 0.75);
+      out.connect(pan);
+      pan.connect(this.chimeBus);
+    } else {
+      out.connect(this.chimeBus);
+    }
+
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + decaySec + 0.06);
+    osc2.stop(now + decaySec * 0.48 + 0.04);
+  }
+
+  playStellarChime(nx, isCompanion) {
     if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.volChimes <= 0.01) return;
     const nowMs = Date.now();
-    if (nowMs - this.lastChimeAt < 4500) return;
+    const minGap = isCompanion ? 1800 : 4800;
+    if (nowMs - this.lastChimeAt < minGap) return;
     this.lastChimeAt = nowMs;
 
-    const now = this.ctx.currentTime;
-    const freq = this.pentatonic[Math.floor(Math.random() * this.pentatonic.length)];
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(freq, now);
+    const idx = isCompanion
+      ? (4 + Math.floor(Math.random() * 5))
+      : Math.floor(Math.random() * this.scale.length);
+    const freq = this.scale[idx % this.scale.length];
+    const panVal = typeof nx === 'number' ? (nx * 2 - 1) * 0.62 : (Math.random() * 2 - 1) * 0.5;
+    const amp = (isCompanion ? 0.032 : 0.024) * this.volChimes;
+    this._playBellVoice(freq, amp, isCompanion ? 3.1 : 2.6, panVal, isCompanion ? 1.5 : 2.0);
+  }
 
-    const amp = 0.028 * this.volChimes;
-    g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(amp, now + 0.04);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 2.6);
+  playAnchorCue(lit) {
+    if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+    const level = Math.max(0.18, this.volChimes) * 0.032;
+    if (lit) {
+      // Ascending open D-major9 bloom: D3 -> A3 -> F#4
+      this._playBellVoice(146.83, level * 0.9, 2.8, -0.15, 2.0);
+      setTimeout(() => {
+        if (this.enabled && this.ctx && this.ctx.state === 'running') {
+          this._playBellVoice(220.0, level * 0.85, 2.9, 0.15, 2.0);
+        }
+      }, 110);
+      setTimeout(() => {
+        if (this.enabled && this.ctx && this.ctx.state === 'running') {
+          this._playBellVoice(369.99, level * 0.65, 3.2, 0.0, 2.0);
+        }
+      }, 240);
+    } else {
+      // Gentle grounded rest: A3 -> D3
+      this._playBellVoice(220.0, level * 0.72, 2.1, 0.1, 2.0);
+      setTimeout(() => {
+        if (this.enabled && this.ctx && this.ctx.state === 'running') {
+          this._playBellVoice(146.83, level * 0.78, 2.4, -0.1, 2.0);
+        }
+      }, 140);
+    }
+  }
 
-    osc.connect(g);
-    g.connect(this.masterGain);
-    osc.start(now);
-    osc.stop(now + 2.7);
+  playSkyRipple(nx) {
+    if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.volChimes <= 0.01) return;
+    const freq = this.scale[2 + Math.floor(Math.random() * 6)];
+    const panVal = typeof nx === 'number' ? (nx * 2 - 1) * 0.65 : 0;
+    this._playBellVoice(freq, 0.016 * this.volChimes, 1.9, panVal, 3.0);
   }
 }
 
 /* --------------------------------------------------------------------------
    4. ZERO-ACCOUNT WEBSOCKET PEER COMPANIONS (PURE-JS MQTT 3.1.1 OVER WSS)
-      - Zero-copy fast path for single-packet WebSocket frames
    -------------------------------------------------------------------------- */
 
 class PeerPresenceClient {
@@ -904,7 +1079,7 @@ class PeerPresenceClient {
     this.slowPingStreak = 0;
     this.backoffStep = 0;
 
-    this._rxBuf = null; // null in fast path (zero idle allocation)
+    this._rxBuf = null;
     this._peers = new Map();
     this._pingTimer = null;
     this._pingTimeout = null;
@@ -926,7 +1101,7 @@ class PeerPresenceClient {
     });
     window.addEventListener('offline', () => {
       if (this.connected || this.ws) {
-        this._disconnect(false, 'Offline · ambient sky only');
+        this._disconnect(false, 'Offline', 'Offline · ambient sky only');
       }
     });
     const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
@@ -934,7 +1109,7 @@ class PeerPresenceClient {
       conn.addEventListener('change', () => {
         if (!this.enabled) return;
         if (!this._isNetworkSuitable()) {
-          this._disconnect(true, 'Paused · slow or metered network');
+          this._disconnect(true, 'Paused', 'Paused · slow or metered network');
         } else if (!this.connected && !this.ws) {
           this.backoffStep = 0;
           this._scheduleConnect(1000);
@@ -968,13 +1143,13 @@ class PeerPresenceClient {
     this.customBrokerUrl = nextCustom;
 
     if (!this.enabled) {
-      this._disconnect(true, 'Off · background sources only');
+      this._disconnect(true, 'Off', 'Peer sharing is turned off.');
       return;
     }
 
     this.backoffStep = 0;
     this.brokerIndex = 0;
-    this._disconnect(true, 'Connecting…');
+    this._disconnect(true, 'Connecting…', 'Opening quiet peer relay…');
     this._scheduleConnect(150);
   }
 
@@ -1040,13 +1215,13 @@ class PeerPresenceClient {
   _connect() {
     if (!this.enabled) return;
     if (!this._isNetworkSuitable()) {
-      this._emitStatus('paused', 'Paused · waiting for better network');
+      this._emitStatus('paused', 'Paused', 'Waiting for a steadier connection.', 'Paused');
       return;
     }
 
     const brokers = this._getBrokerList();
     if (brokers.length === 0) {
-      this._emitStatus('paused', 'Enter a valid wss:// MQTT broker URL');
+      this._emitStatus('paused', 'Setup needed', 'Enter a valid wss:// relay URL below.', 'Custom');
       return;
     }
 
@@ -1060,7 +1235,7 @@ class PeerPresenceClient {
 
     const broker = brokers[this.brokerIndex % brokers.length];
     this.activeBrokerName = broker.name;
-    this._emitStatus('connecting', `Connecting via ${broker.name}…`);
+    this._emitStatus('connecting', 'Connecting…', `Joining ${this.getRoomDisplayName()}…`, broker.name);
 
     let ws;
     try {
@@ -1107,7 +1282,7 @@ class PeerPresenceClient {
       this.ws = null;
       this._clearTimers();
       if (!this.enabled) return;
-      this._handleConnectionFailure(ep, wasConnected ? 'Connection paused · retrying quietly' : `${broker.name} unreachable`);
+      this._handleConnectionFailure(ep, wasConnected ? 'Reconnecting quietly' : `${broker.name} unreachable`);
     };
   }
 
@@ -1123,7 +1298,7 @@ class PeerPresenceClient {
     const brokers = this._getBrokerList();
     if (brokers.length > 1 && this.brokerIndex === 0 && this.backoffStep === 0) {
       this.brokerIndex = 1;
-      this._emitStatus('connecting', 'Trying backup relay…');
+      this._emitStatus('connecting', 'Switching…', 'Trying backup relay…', 'Failover');
       this._scheduleConnect(450);
       return;
     }
@@ -1132,11 +1307,11 @@ class PeerPresenceClient {
     const delays = [10000, 30000, 90000, 180000];
     const delay = delays[Math.min(this.backoffStep, delays.length - 1)];
     this.backoffStep += 1;
-    this._emitStatus('paused', `${reason}`);
+    this._emitStatus('paused', 'Paused', `${reason} · retrying quietly.`, 'Standby');
     this._scheduleConnect(delay);
   }
 
-  _disconnect(clearVisuals, statusText) {
+  _disconnect(clearVisuals, shortText, detailText) {
     this.epoch += 1;
     this._clearTimers();
     if (this.ws) {
@@ -1154,8 +1329,8 @@ class PeerPresenceClient {
       this.cb.onClearPeers();
       this.cb.onCountChange(0);
     }
-    if (statusText) {
-      this._emitStatus('paused', statusText);
+    if (shortText) {
+      this._emitStatus('paused', shortText, detailText || shortText, this.brokerMode === 'auto' ? 'Auto' : this.brokerMode.toUpperCase());
     }
   }
 
@@ -1177,16 +1352,26 @@ class PeerPresenceClient {
     if (this._retryTimer) { clearTimeout(this._retryTimer); this._retryTimer = null; }
   }
 
-  _emitStatus(state, text) {
-    this.cb.onStatus({ state, text, peerCount: this._peers.size });
+  _emitStatus(state, shortText, detailText, relayMeta) {
+    this.cb.onStatus({
+      state,
+      shortText,
+      detailText,
+      relayMeta: relayMeta || (this.activeBrokerName || 'Auto'),
+      peerCount: this._peers.size
+    });
   }
 
   _updateConnectedStatus() {
     if (!this.connected) return;
-    const rttPart = this.lastRttMs !== null ? ` · ${Math.round(this.lastRttMs)} ms` : '';
     const n = this._peers.size;
-    const peerPart = n === 0 ? ' · sky clear' : ` · ${n} companion${n === 1 ? '' : 's'}`;
-    this._emitStatus('online', `Connected (${this.activeBrokerName}${rttPart}) · ${this.getRoomDisplayName()}${peerPart}`);
+    const shortText = n === 0 ? 'Live' : `${n} nearby`;
+    const detailText = n === 0
+      ? (this.roomName ? `In "${this.roomName}" · waiting for peers.` : 'Sharing the open observatory anonymously.')
+      : `${n} fellow focuser${n === 1 ? '' : 's'} in ${this.getRoomDisplayName()}.`;
+    const rttPart = this.lastRttMs !== null ? ` · ${Math.round(this.lastRttMs)} ms` : '';
+    const relayMeta = `${this.activeBrokerName || 'Auto'}${rttPart}`;
+    this._emitStatus('online', shortText, detailText, relayMeta);
   }
 
   _encodeStr(str) {
@@ -1282,7 +1467,7 @@ class PeerPresenceClient {
       buf.set(chunk, this._rxBuf.length);
       this._rxBuf = null;
     } else {
-      buf = chunk; // Zero-copy fast path
+      buf = chunk;
     }
 
     let pos = 0;
@@ -1368,7 +1553,7 @@ class PeerPresenceClient {
         if (rtt > 1200) {
           this.slowPingStreak += 1;
           if (this.slowPingStreak >= 2) {
-            this._disconnect(true, 'Paused · high latency');
+            this._disconnect(true, 'Paused', 'Paused due to high latency.');
             this._scheduleConnect(45000);
             return;
           }
@@ -1384,7 +1569,7 @@ class PeerPresenceClient {
     this._pingTimer = setInterval(() => {
       if (ep !== this.epoch || !this.connected) return;
       if (!this._isNetworkSuitable()) {
-        this._disconnect(true, 'Paused · slow network');
+        this._disconnect(true, 'Paused', 'Paused · slow network.');
         return;
       }
       this._pingSentAt = performance.now();
@@ -1394,7 +1579,7 @@ class PeerPresenceClient {
         if (ep !== this.epoch || !this.connected) return;
         this._handleConnectionFailure(ep, 'Network quality dropped');
       }, 8000);
-    }, 25000);
+    }, 28000);
 
     this._refreshTimer = setInterval(() => {
       if (ep !== this.epoch || !this.connected) return;
@@ -1454,11 +1639,29 @@ class PeerPresenceClient {
 }
 
 /* --------------------------------------------------------------------------
-   5. LOW-OVERHEAD MULTI-SOURCE PRESENCE ENGINE
-      - Pre-parse Wikimedia SSE throttling (>97% less JSON.parse & GC churn)
-      - Smart Auto Constellation cascade (1 live stream instead of 4 at once)
-      - Zero memory leaks (Set-based handle cleanup) & visibility sleep gate
+   5. LOW-CPU MULTI-SOURCE PRESENCE ENGINE
+      - Replaces 100-msg/s Wikimedia SSE firehose with gentle 15s REST polling
+      - Enriches every star with truthful human context for interactive whispers
+      - Complete suspend when tab is hidden without PiP
    -------------------------------------------------------------------------- */
+
+const CIRCADIAN_CITIES = [
+  { name: 'Tokyo', offset: 9 },
+  { name: 'Seoul', offset: 9 },
+  { name: 'Taipei', offset: 8 },
+  { name: 'Singapore', offset: 8 },
+  { name: 'Bengaluru', offset: 5.5 },
+  { name: 'Istanbul', offset: 3 },
+  { name: 'Berlin', offset: 1 },
+  { name: 'Paris', offset: 1 },
+  { name: 'London', offset: 0 },
+  { name: 'São Paulo', offset: -3 },
+  { name: 'New York', offset: -5 },
+  { name: 'Toronto', offset: -5 },
+  { name: 'Chicago', offset: -6 },
+  { name: 'San Francisco', offset: -8 },
+  { name: 'Sydney', offset: 10 }
+];
 
 class PresenceEngine {
   constructor(callbacks) {
@@ -1469,7 +1672,6 @@ class PresenceEngine {
     this.customKey = 'occupancy';
     this._suspended = false;
 
-    this._eventSources = new Set();
     this._abortControllers = new Set();
     this._intervals = new Set();
     this._timeouts = new Set();
@@ -1480,6 +1682,8 @@ class PresenceEngine {
     this._seenIds = new Set();
     this._seSiteIndex = 0;
     this._seSites = ['math', 'physics', 'academia', 'tex', 'cs'];
+    this._wikiIndex = 0;
+    this._wikiLangs = ['en', 'de', 'fr', 'ja', 'es'];
   }
 
   configureCustom(url, key) {
@@ -1518,7 +1722,7 @@ class PresenceEngine {
     if (validId === 'auto') {
       this._startAutoConstellation(epoch);
     } else if (validId === 'wikimedia') {
-      this._startWikimedia(epoch, false);
+      this._startWikimediaRest(epoch, false);
     } else if (validId === 'codeforces') {
       this._startCodeforces(epoch, false);
     } else if (validId === 'stackexchange') {
@@ -1536,15 +1740,10 @@ class PresenceEngine {
     this._addInterval(() => {
       if (epoch !== this.switchEpoch || this._suspended) return;
       this._refreshHudCount();
-    }, 3500);
+    }, 4000);
   }
 
   _teardownAll() {
-    for (const es of this._eventSources) {
-      try { es.close(); } catch (_) {}
-    }
-    this._eventSources.clear();
-
     for (const ac of this._abortControllers) {
       try { ac.abort(); } catch (_) {}
     }
@@ -1584,10 +1783,17 @@ class PresenceEngine {
     }
   }
 
-  _fetchTracked(url) {
+  _fetchTracked(url, timeoutMs) {
     const ac = new AbortController();
     this._abortControllers.add(ac);
+    let timer = null;
+    if (timeoutMs) {
+      timer = setTimeout(() => {
+        try { ac.abort(); } catch (_) {}
+      }, timeoutMs);
+    }
     return fetch(url, { signal: ac.signal }).finally(() => {
+      if (timer) clearTimeout(timer);
       this._abortControllers.delete(ac);
     });
   }
@@ -1602,15 +1808,19 @@ class PresenceEngine {
     return true;
   }
 
-  _emitStar(epoch, sourceId, murmurText) {
+  _emitStar(epoch, sourceId, personInfo, murmurText) {
     if (epoch !== this.switchEpoch || this._suspended) return;
     const now = Date.now();
     this._recentEvents.push(now);
     const meta = SOURCES[sourceId] || SOURCES[this.currentSource] || SOURCES.auto;
+    const rgb = (personInfo && personInfo.rgb) || meta.rgb;
+    const color = (personInfo && personInfo.color) || meta.color;
     this.cb.onStarEvent({
       sourceId,
-      rgb: meta.rgb,
-      color: meta.color
+      rgb,
+      color,
+      primary: (personInfo && personInfo.primary) || `Someone active · ${meta.shortName}`,
+      meta: (personInfo && personInfo.meta) || meta.shortName
     });
     if (murmurText) {
       this.cb.onMurmur(murmurText);
@@ -1656,11 +1866,9 @@ class PresenceEngine {
     });
   }
 
-  /* -- Smart Low-Overhead Cascade (1 active stream instead of 4 parallel pollers) -- */
   _startAutoConstellation(epoch) {
-    // 1) Try Wikimedia SSE first (pre-parse throttled)
-    this._startWikimedia(epoch, true, () => {
-      // Called ONLY if Wikimedia fails or times out (e.g., inside China)
+    // Try lightweight Wikimedia REST first; fail over gracefully if unreachable
+    this._startWikimediaRest(epoch, true, () => {
       if (epoch !== this.switchEpoch) return;
       this._startCodeforces(epoch, true);
       this._startStackExchange(epoch, true);
@@ -1673,60 +1881,64 @@ class PresenceEngine {
     });
   }
 
-  /* -- Wikimedia SSE with Pre-Parse Throttling (cuts JSON.parse & GC by >97%) -- */
-  _startWikimedia(epoch, isAuto, onAutoFail) {
-    if (typeof EventSource === 'undefined') {
-      if (isAuto && onAutoFail) onAutoFail();
-      else if (!isAuto) this._fallbackToCircadian(epoch, 'Wikimedia unavailable');
-      return;
-    }
+  /* -- Lightweight MediaWiki RecentChanges REST Poller (replaces 100-msg/s SSE firehose) -- */
+  _startWikimediaRest(epoch, isAuto, onAutoFail) {
+    let failedInitial = false;
 
-    let gotFirst = false;
-    let failed = false;
-    let lastEmit = 0;
-
-    const triggerFail = () => {
-      if (failed || gotFirst || epoch !== this.switchEpoch) return;
-      failed = true;
-      try { es.close(); } catch (_) {}
-      this._eventSources.delete(es);
-      if (isAuto && onAutoFail) onAutoFail();
-      else if (!isAuto) this._fallbackToCircadian(epoch, 'Wikimedia unreachable — using Circadian Sky');
-    };
-
-    const es = new EventSource('https://stream.wikimedia.org/v2/stream/recentchange');
-    this._eventSources.add(es);
-
-    const watchdog = this._addTimeout(triggerFail, 5500);
-
-    es.onmessage = (ev) => {
-      if (epoch !== this.switchEpoch || this._suspended) return;
-
-      const now = Date.now();
-      const minGap = isAuto ? 1800 : 850;
-      // FAST PATH: Check throttle & bot flag BEFORE running JSON.parse!
-      if (gotFirst && now - lastEmit < minGap) return;
-      const raw = ev.data;
-      if (typeof raw !== 'string' || raw.indexOf('"bot":true') !== -1) return;
-
+    const poll = async (isInitial) => {
+      if (epoch !== this.switchEpoch || (!isInitial && this._suspended)) return;
+      const lang = isInitial ? 'en' : this._wikiLangs[this._wikiIndex % this._wikiLangs.length];
+      this._wikiIndex += 1;
       try {
-        const data = JSON.parse(raw);
-        if (!data || data.bot) return;
-        if (!gotFirst) {
-          gotFirst = true;
-          this._clearTimeout(watchdog);
-          this._markLive(epoch, 'wikimedia');
+        const url = `https://${lang}.wikipedia.org/w/api.php?action=query&list=recentchanges&rcshow=!bot&rcprop=title|ids|timestamp|sizes&rclimit=14&format=json&origin=*`;
+        const res = await this._fetchTracked(url, 6000);
+        if (!res.ok) throw new Error(`Wiki HTTP ${res.status}`);
+        const json = await res.json();
+        if (epoch !== this.switchEpoch) return;
+
+        const list = json && json.query && Array.isArray(json.query.recentchanges)
+          ? json.query.recentchanges
+          : [];
+        if (list.length === 0) return;
+
+        this._markLive(epoch, 'wikimedia');
+        const fresh = list.filter((rc) => rc && rc.rcid && this._rememberId(`wk-${lang}-${rc.rcid}`));
+        const cap = isInitial ? (isAuto ? 12 : 14) : (isAuto ? 5 : 7);
+        const batch = fresh.slice(0, cap);
+
+        batch.forEach((rc, idx) => {
+          const delay = isInitial ? idx * 210 : idx * 1850;
+          this._addTimeout(() => {
+            if (epoch !== this.switchEpoch) return;
+            const title = String(rc.title || 'article').slice(0, 52);
+            const delta = Number.isFinite(rc.newlen) && Number.isFinite(rc.oldlen)
+              ? rc.newlen - rc.oldlen
+              : null;
+            const sizeNote = delta != null && delta !== 0
+              ? ` · ${delta > 0 ? '+' : ''}${delta} B`
+              : '';
+            this._emitStar(
+              epoch,
+              'wikimedia',
+              {
+                primary: `Editing "${title}"`,
+                meta: `Wikipedia (${lang})${sizeNote}`
+              },
+              `Wikimedia (${lang}) · ${title}`
+            );
+          }, delay);
+        });
+      } catch (_) {
+        if (isInitial && !failedInitial && this._activeProviders.size === 0) {
+          failedInitial = true;
+          if (isAuto && onAutoFail) onAutoFail();
+          else if (!isAuto) this._fallbackToCircadian(epoch, 'Wikimedia unreachable — using Circadian Sky');
         }
-        lastEmit = now;
-        const wiki = data.server_name || data.wiki || 'wikipedia';
-        const title = data.title ? String(data.title).slice(0, 64) : 'article';
-        this._emitStar(epoch, 'wikimedia', `Wikimedia · ${wiki} · ${title}`);
-      } catch (_) {}
+      }
     };
 
-    es.onerror = () => {
-      if (!gotFirst) triggerFail();
-    };
+    poll(true);
+    this._addInterval(() => poll(false), isAuto ? 16000 : 12000);
   }
 
   _startCodeforces(epoch, isAuto) {
@@ -1767,15 +1979,23 @@ class PresenceEngine {
           if (this._rememberId(`cf-${sub.id}`)) fresh.push(sub);
         }
 
-        const cap = isInitial ? (isAuto ? 10 : 18) : (isAuto ? 5 : 8);
+        const cap = isInitial ? (isAuto ? 10 : 16) : (isAuto ? 5 : 7);
         const batch = fresh.slice(0, cap);
         batch.forEach((sub, idx) => {
-          const delay = isInitial ? idx * 180 : idx * 900;
+          const delay = isInitial ? idx * 190 : idx * 1500;
           this._addTimeout(() => {
             if (epoch !== this.switchEpoch) return;
-            const prob = sub.problem ? `${sub.problem.contestId || ''}${sub.problem.index || ''} ${sub.problem.name || ''}`.trim() : 'problem';
+            const prob = sub.problem ? `${sub.problem.contestId || ''}${sub.problem.index || ''} ${sub.problem.name || ''}`.trim() : 'algorithm problem';
             const lang = sub.programmingLanguage || 'code';
-            this._emitStar(epoch, 'codeforces', `Codeforces · ${lang} · ${prob.slice(0, 56)}`);
+            this._emitStar(
+              epoch,
+              'codeforces',
+              {
+                primary: `Solving ${prob.slice(0, 44)}`,
+                meta: `Codeforces · ${lang}`
+              },
+              `Codeforces · ${lang} · ${prob.slice(0, 56)}`
+            );
           }, delay);
         });
       };
@@ -1790,12 +2010,12 @@ class PresenceEngine {
         }
       };
 
-      script.src = `https://codeforces.com/api/problemset.recentStatus?count=25&jsonp=${cbName}`;
+      script.src = `https://codeforces.com/api/problemset.recentStatus?count=22&jsonp=${cbName}`;
       document.head.appendChild(script);
     };
 
     poll(true);
-    this._addInterval(() => poll(false), isAuto ? 32000 : 18000);
+    this._addInterval(() => poll(false), isAuto ? 32000 : 20000);
   }
 
   _startStackExchange(epoch, isAuto) {
@@ -1804,8 +2024,8 @@ class PresenceEngine {
       const site = this._seSites[this._seSiteIndex % this._seSites.length];
       this._seSiteIndex += 1;
       try {
-        const url = `https://api.stackexchange.com/2.3/questions?order=desc&sort=activity&pagesize=15&site=${site}`;
-        const res = await this._fetchTracked(url);
+        const url = `https://api.stackexchange.com/2.3/questions?order=desc&sort=activity&pagesize=14&site=${site}`;
+        const res = await this._fetchTracked(url, 6500);
         if (!res.ok) throw new Error('SE HTTP error');
         const json = await res.json();
         if (epoch !== this.switchEpoch) return;
@@ -1813,13 +2033,21 @@ class PresenceEngine {
 
         this._markLive(epoch, 'stackexchange');
         const fresh = json.items.filter((q) => q && q.question_id && this._rememberId(`se-${site}-${q.question_id}`));
-        const batch = fresh.slice(0, isInitial ? (isAuto ? 8 : 16) : (isAuto ? 4 : 7));
+        const batch = fresh.slice(0, isInitial ? (isAuto ? 8 : 14) : (isAuto ? 4 : 6));
         batch.forEach((q, idx) => {
-          const delay = isInitial ? idx * 180 : idx * 1200;
+          const delay = isInitial ? idx * 190 : idx * 1600;
           this._addTimeout(() => {
             if (epoch !== this.switchEpoch) return;
             const title = (q.title || 'question').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
-            this._emitStar(epoch, 'stackexchange', `Stack Exchange (${site}) · ${title.slice(0, 62)}`);
+            this._emitStar(
+              epoch,
+              'stackexchange',
+              {
+                primary: title.slice(0, 52),
+                meta: `Stack Exchange · ${site}`
+              },
+              `Stack Exchange (${site}) · ${title.slice(0, 62)}`
+            );
           }, delay);
         });
       } catch (err) {
@@ -1831,15 +2059,15 @@ class PresenceEngine {
     };
 
     poll(true);
-    this._addInterval(() => poll(false), isAuto ? 42000 : 24000);
+    this._addInterval(() => poll(false), isAuto ? 42000 : 26000);
   }
 
   _startCrossref(epoch, isAuto) {
     const poll = async (isInitial) => {
       if (epoch !== this.switchEpoch || (!isInitial && this._suspended)) return;
       try {
-        const url = 'https://api.crossref.org/works?sort=deposited&order=desc&rows=15&select=DOI,title,type';
-        const res = await this._fetchTracked(url);
+        const url = 'https://api.crossref.org/works?sort=deposited&order=desc&rows=14&select=DOI,title,type';
+        const res = await this._fetchTracked(url, 7000);
         if (!res.ok) throw new Error('Crossref HTTP error');
         const json = await res.json();
         if (epoch !== this.switchEpoch) return;
@@ -1848,13 +2076,21 @@ class PresenceEngine {
 
         this._markLive(epoch, 'crossref');
         const fresh = items.filter((it) => it && it.DOI && this._rememberId(`cr-${it.DOI}`));
-        const batch = fresh.slice(0, isInitial ? (isAuto ? 8 : 15) : (isAuto ? 3 : 6));
+        const batch = fresh.slice(0, isInitial ? (isAuto ? 8 : 14) : (isAuto ? 3 : 5));
         batch.forEach((it, idx) => {
-          const delay = isInitial ? idx * 190 : idx * 1400;
+          const delay = isInitial ? idx * 200 : idx * 1700;
           this._addTimeout(() => {
             if (epoch !== this.switchEpoch) return;
             const rawTitle = Array.isArray(it.title) && it.title[0] ? it.title[0] : it.DOI;
-            this._emitStar(epoch, 'crossref', `Crossref · ${String(rawTitle).slice(0, 64)}`);
+            this._emitStar(
+              epoch,
+              'crossref',
+              {
+                primary: String(rawTitle).slice(0, 52),
+                meta: `Crossref · ${it.type || 'research work'}`
+              },
+              `Crossref · ${String(rawTitle).slice(0, 64)}`
+            );
           }, delay);
         });
       } catch (err) {
@@ -1866,14 +2102,14 @@ class PresenceEngine {
     };
 
     poll(true);
-    this._addInterval(() => poll(false), isAuto ? 45000 : 30000);
+    this._addInterval(() => poll(false), isAuto ? 45000 : 32000);
   }
 
   _startHackerNews(epoch) {
     const poll = async (isInitial) => {
       if (epoch !== this.switchEpoch || (!isInitial && this._suspended)) return;
       try {
-        const res = await this._fetchTracked('https://hacker-news.firebaseio.com/v0/updates.json');
+        const res = await this._fetchTracked('https://hacker-news.firebaseio.com/v0/updates.json', 6500);
         if (!res.ok) throw new Error('HN HTTP error');
         const data = await res.json();
         if (epoch !== this.switchEpoch) return;
@@ -1892,8 +2128,8 @@ class PresenceEngine {
         }
 
         const totalNew = freshItems.length + freshProfiles.length;
-        const countToSpawn = isInitial ? clamp(totalNew, 16, 22) : clamp(totalNew, 1, 9);
-        const spanMs = isInitial ? 3000 : 6500;
+        const countToSpawn = isInitial ? clamp(totalNew, 14, 20) : clamp(totalNew, 1, 7);
+        const spanMs = isInitial ? 2800 : 8500;
 
         for (let i = 0; i < countToSpawn; i += 1) {
           const delay = Math.round((i / Math.max(1, countToSpawn)) * spanMs);
@@ -1901,13 +2137,21 @@ class PresenceEngine {
           this._addTimeout(() => {
             if (epoch !== this.switchEpoch) return;
             const whisper = profileHint ? `HN · @${profileHint} active` : null;
-            this._emitStar(epoch, 'hackernews', whisper);
+            this._emitStar(
+              epoch,
+              'hackernews',
+              {
+                primary: profileHint ? `Builder @${profileHint}` : 'Active HN discussion',
+                meta: 'Hacker News Live'
+              },
+              whisper
+            );
           }, delay);
         }
 
         if (freshItems.length > 0 && this.cb.wantsMurmur && this.cb.wantsMurmur()) {
           const pickId = freshItems[0];
-          this._fetchTracked(`https://hacker-news.firebaseio.com/v0/item/${pickId}.json`)
+          this._fetchTracked(`https://hacker-news.firebaseio.com/v0/item/${pickId}.json`, 5000)
             .then((r) => (r.ok ? r.json() : null))
             .then((item) => {
               if (epoch !== this.switchEpoch || !item) return;
@@ -1928,7 +2172,7 @@ class PresenceEngine {
     };
 
     poll(true);
-    this._addInterval(() => poll(false), 12000);
+    this._addInterval(() => poll(false), 16000);
   }
 
   _startCustomLibrary(epoch) {
@@ -1940,7 +2184,7 @@ class PresenceEngine {
     const poll = async (isInitial) => {
       if (epoch !== this.switchEpoch || (!isInitial && this._suspended)) return;
       try {
-        const res = await this._fetchTracked(this.customUrl);
+        const res = await this._fetchTracked(this.customUrl, 7000);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const json = await res.json();
         if (epoch !== this.switchEpoch) return;
@@ -1965,23 +2209,62 @@ class PresenceEngine {
     this._addInterval(() => poll(false), 30000);
   }
 
+  _makeCircadianPersona() {
+    const nowUtc = new Date();
+    const utcHrs = nowUtc.getUTCHours() + nowUtc.getUTCMinutes() / 60;
+    const city = CIRCADIAN_CITIES[Math.floor(Math.random() * CIRCADIAN_CITIES.length)];
+    const localHr = (utcHrs + city.offset + 24) % 24;
+    let phase = 'Quiet work';
+    let period = 'daylight';
+    let rgb = [166, 218, 224];
+    let color = '#a6dae0';
+    if (localHr >= 22 || localHr < 5) {
+      phase = 'Late-night focus';
+      period = 'midnight hours';
+      rgb = [166, 204, 255];
+      color = '#a6ccff';
+    } else if (localHr >= 5 && localHr < 9) {
+      phase = 'Early-morning study';
+      period = 'dawn';
+      rgb = [246, 198, 168];
+      color = '#f6c6a8';
+    } else if (localHr >= 18 && localHr < 22) {
+      phase = 'Evening reading';
+      period = 'dusk';
+      rgb = [245, 214, 148];
+      color = '#f5d694';
+    }
+    return {
+      primary: `${phase} · ${city.name}`,
+      meta: `Circadian Sky · ${period}`,
+      rgb,
+      color
+    };
+  }
+
   _startCircadian(epoch, isAutoFallback) {
     this._markLive(epoch, 'circadian');
     const utcHour = new Date().getUTCHours() + new Date().getUTCMinutes() / 60;
     const wave = 0.5 + 0.5 * Math.sin(((utcHour - 6) / 24) * Math.PI * 2);
-    const initialStars = Math.round(20 + wave * 20);
+    const initialStars = Math.round(22 + wave * 18);
 
     for (let i = 0; i < initialStars; i += 1) {
       this._addTimeout(() => {
         if (epoch !== this.switchEpoch) return;
-        this._emitStar(epoch, 'circadian', i === 0 ? (isAutoFallback ? 'Offline Circadian Sky · ambient constellation' : 'Circadian Quiet Sky · serene ambient presence') : null);
-      }, i * 120);
+        const persona = this._makeCircadianPersona();
+        this._emitStar(
+          epoch,
+          'circadian',
+          persona,
+          i === 0 ? (isAutoFallback ? 'Offline Circadian Sky · ambient constellation' : 'Circadian Quiet Sky · serene ambient presence') : null
+        );
+      }, i * 115);
     }
 
     this._addInterval(() => {
       if (epoch !== this.switchEpoch || this._suspended) return;
-      this._emitStar(epoch, 'circadian', null);
-    }, 3600);
+      this._emitStar(epoch, 'circadian', this._makeCircadianPersona(), null);
+    }, 3800);
   }
 
   _fallbackToCircadian(epoch, notice) {
@@ -1992,26 +2275,133 @@ class PresenceEngine {
 }
 
 /* --------------------------------------------------------------------------
-   6. ULTRA-LIGHT STARFIELD RENDERER
-      - Pre-cached 256px sky & horizon canvases (zero per-frame full-screen gradients)
-      - Pre-cached Anchor, Companion & Mote sprites (zero per-frame createRadialGradient)
-      - Batched dust & filament passes (zero per-frame rgba() string churn)
-      - Frame-rate cap, DPR scaling & true 0%-CPU sleep when hidden without PiP
-      - Direct tiny-canvas PiP rendering when main tab is hidden
+   6. DUAL-LAYER ULTRA-LOW-CPU STARFIELD RENDERER
+      - Static Layer (#sky-static): Milky Way veil, 160 pinpoint deep-field stars
+        & optional observatory astrolabe meridian (drawn ONLY on resize -> 0% CPU)
+      - Dynamic Layer (#sky-canvas): Low-power WebGL analytic shader renderer
+        with zero-GC Float32Array batching (automatic Canvas 2D fallback)
+      - Smooth horizon edge-fade envelope & sidereal drift (ZERO border jumping)
+      - Human-presence features: arrival trails, companion resonance arcs,
+        interactive hover/tap inspection & sky ripples
    -------------------------------------------------------------------------- */
 
-const DUST_STYLES = [
-  'rgba(202, 218, 255, 0.11)',
-  'rgba(202, 218, 255, 0.19)',
-  'rgba(202, 218, 255, 0.27)'
-];
+const MAX_STARS = 74;
+const MAX_LINES = 320;
+const MAX_QUADS = 380;
+
+const LINE_VS = `
+attribute vec2 aPos;
+attribute vec4 aColor;
+uniform vec2 uRes;
+varying vec4 vColor;
+void main() {
+  vec2 clip = (aPos / uRes) * 2.0 - 1.0;
+  gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
+  vColor = aColor;
+}
+`;
+
+const LINE_FS = `
+precision mediump float;
+varying vec4 vColor;
+void main() {
+  gl_FragColor = vec4(vColor.rgb * vColor.a, vColor.a);
+}
+`;
+
+const QUAD_VS = `
+attribute vec2 aPos;
+attribute vec2 aUv;
+attribute vec4 aColor;
+attribute vec3 aMeta;
+uniform vec2 uRes;
+varying vec2 vUv;
+varying vec4 vColor;
+varying vec3 vMeta;
+void main() {
+  vec2 clip = (aPos / uRes) * 2.0 - 1.0;
+  gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
+  vUv = aUv;
+  vColor = aColor;
+  vMeta = aMeta;
+}
+`;
+
+// vMeta.x = kind (0 = photometric star, 1 = crisp airy ring, 2 = expanding wave, 3 = hover reticle)
+// vMeta.y = param (star diffraction glint / ring stroke thickness in UV)
+// vMeta.z = extra (core warmth / inner softness)
+const QUAD_FS = `
+precision mediump float;
+varying vec2 vUv;
+varying vec4 vColor;
+varying vec3 vMeta;
+
+void main() {
+  vec2 p = vUv * 2.0 - 1.0;
+  float r2 = dot(p, p);
+  if (r2 > 1.0) discard;
+  float r = sqrt(r2);
+  float kind = vMeta.x;
+
+  if (kind < 0.5) {
+    // Photometric human star: pinpoint core + airy halo + delicate 4-point diffraction glint
+    float core = exp(-r2 * 48.0);
+    float inner = exp(-r2 * 11.5) * 0.58;
+    float halo = exp(-r * 3.85) * 0.34 * (1.0 - r);
+    float glintAmt = vMeta.y;
+    float glint = 0.0;
+    if (glintAmt > 0.01) {
+      float ax = exp(-abs(p.y) * 34.0) * exp(-abs(p.x) * 3.8);
+      float ay = exp(-abs(p.x) * 34.0) * exp(-abs(p.y) * 3.8);
+      glint = (ax + ay) * glintAmt * (1.0 - r) * 0.55;
+    }
+    float intensity = clamp(core + inner + halo + glint, 0.0, 1.35);
+    vec3 col = mix(vColor.rgb, vec3(1.0, 0.99, 0.97), clamp(core * 0.85 + inner * 0.25, 0.0, 1.0));
+    float a = clamp(intensity * vColor.a, 0.0, 1.0);
+    gl_FragColor = vec4(col * a, a);
+    return;
+  }
+
+  if (kind < 1.5) {
+    // Analytic anti-aliased thin celestial ring
+    float thick = max(0.012, vMeta.y);
+    float dist = abs(r - 0.86);
+    float edge = 1.0 - smoothstep(thick * 0.35, thick * 1.45, dist);
+    float aura = exp(-abs(r - 0.86) * 14.0) * 0.22;
+    float a = clamp((edge + aura) * vColor.a, 0.0, 1.0);
+    gl_FragColor = vec4(vColor.rgb * a, a);
+    return;
+  }
+
+  if (kind < 2.5) {
+    // Expanding gossamer ripple / slew wave
+    float thick = max(0.014, vMeta.y);
+    float dist = abs(r - 0.92);
+    float ring = 1.0 - smoothstep(thick * 0.3, thick * 1.6, dist);
+    float tail = smoothstep(0.55, 0.92, r) * (1.0 - smoothstep(0.92, 1.0, r)) * 0.22;
+    float a = clamp((ring + tail) * vColor.a, 0.0, 1.0);
+    gl_FragColor = vec4(vColor.rgb * a, a);
+    return;
+  }
+
+  // Hover celestial reticle: 4 delicate corner arcs
+  float dist = abs(r - 0.84);
+  float ring = 1.0 - smoothstep(0.025, 0.075, dist);
+  float corner = smoothstep(0.32, 0.52, abs(p.x * p.y) / max(0.001, r2));
+  float a = clamp(ring * corner * vColor.a, 0.0, 1.0);
+  gl_FragColor = vec4(vColor.rgb * a, a);
+}
+`;
 
 class StarfieldRenderer {
-  constructor(canvas, options) {
+  constructor(staticCanvas, canvas, options) {
+    this.staticCanvas = staticCanvas;
+    this.staticCtx = staticCanvas.getContext('2d');
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d', { alpha: false });
+
     this.showFilaments = options.showFilaments !== false;
-    this.profile = PERF_PROFILES[options.perfMode] || PERF_PROFILES.eco;
+    this.showMeridian = options.showMeridian !== false;
+    this.calmMotion = Boolean(options.calmMotion);
 
     this.isLit = false;
     this.litBlend = 0;
@@ -2027,10 +2417,13 @@ class StarfieldRenderer {
 
     this.stars = [];
     this.companions = new Map();
-    this.bgDust = [];
     this.ripples = [];
     this.slewWaves = [];
-    this.spriteCache = new Map();
+    this.resonanceArcs = [];
+    this.hoveredTarget = null;
+
+    // Deterministic static deep-field seed
+    this.staticStars = this._generateStaticStars(170);
 
     // Scheduling & PiP state
     this.rafId = null;
@@ -2040,48 +2433,154 @@ class StarfieldRenderer {
     this.pipActive = false;
     this.modalPaused = false;
 
-    this._createStaticBackdrops();
-    this._createPreRenderedSprites();
+    // Try low-power WebGL first; automatically fallback to Canvas 2D if unavailable
+    this.gl = null;
+    this.ctx2d = null;
+    this.spriteCache2d = new Map();
+    this._initRenderBackend();
+
     this.resize();
-    this._initBackgroundDust();
     this._syncScheduling();
   }
 
-  _createStaticBackdrops() {
-    // Tiny 256x256 pre-rendered nocturnal sky (upscales smoothly via bilinear GPU filter, ~0.25 MB RAM)
-    const sky = document.createElement('canvas');
-    sky.width = 256;
-    sky.height = 256;
-    const sc = sky.getContext('2d', { alpha: false });
-    const g1 = sc.createRadialGradient(128, 115, 0, 128, 128, 200);
-    g1.addColorStop(0, '#0c142c');
-    g1.addColorStop(0.55, '#070b1a');
-    g1.addColorStop(1, '#04060f');
-    sc.fillStyle = g1;
-    sc.fillRect(0, 0, 256, 256);
-
-    const gCoolHor = sc.createRadialGradient(128, 272, 0, 128, 272, 170);
-    gCoolHor.addColorStop(0, 'rgba(30, 42, 88, 0.24)');
-    gCoolHor.addColorStop(1, 'rgba(5, 8, 20, 0)');
-    sc.fillStyle = gCoolHor;
-    sc.fillRect(0, 0, 256, 256);
-    this.bgSkyCanvas = sky;
-
-    // Tiny 256x128 warm horizon glow overlay composited by globalAlpha = litBlend
-    const warm = document.createElement('canvas');
-    warm.width = 256;
-    warm.height = 128;
-    const wc = warm.getContext('2d');
-    const gWarm = wc.createRadialGradient(128, 136, 0, 128, 136, 155);
-    gWarm.addColorStop(0, 'rgba(78, 66, 46, 0.42)');
-    gWarm.addColorStop(0.55, 'rgba(58, 48, 36, 0.16)');
-    gWarm.addColorStop(1, 'rgba(5, 8, 20, 0)');
-    wc.fillStyle = gWarm;
-    wc.fillRect(0, 0, 256, 128);
-    this.bgWarmCanvas = warm;
+  _generateStaticStars(count) {
+    const out = [];
+    let seed = 918273645;
+    const rand = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    const tints = [
+      [216, 230, 255],
+      [194, 216, 255],
+      [245, 236, 218],
+      [226, 234, 248]
+    ];
+    for (let i = 0; i < count; i += 1) {
+      out.push({
+        nx: rand(),
+        ny: rand(),
+        r: 0.45 + rand() * 0.95,
+        alpha: 0.08 + rand() * 0.28,
+        tint: tints[Math.floor(rand() * tints.length)]
+      });
+    }
+    return out;
   }
 
-  _makeRadialSprite(size, stops) {
+  _initRenderBackend() {
+    try {
+      const gl = this.canvas.getContext('webgl', {
+        alpha: true,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        premultipliedAlpha: true,
+        preserveDrawingBuffer: false,
+        powerPreference: 'low-power'
+      });
+      if (gl && this._setupWebGL(gl)) {
+        this.gl = gl;
+        this.canvas.addEventListener('webglcontextlost', (e) => {
+          e.preventDefault();
+          this.gl = null;
+        });
+        this.canvas.addEventListener('webglcontextrestored', () => {
+          if (this._setupWebGL(gl)) {
+            this.gl = gl;
+            this.resize();
+          }
+        });
+        return;
+      }
+    } catch (_) {}
+
+    this.gl = null;
+    this.ctx2d = this.canvas.getContext('2d', { alpha: true });
+    this._init2dSprites();
+  }
+
+  _compileShader(gl, type, src) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      gl.deleteShader(sh);
+      return null;
+    }
+    return sh;
+  }
+
+  _linkProgram(gl, vsSrc, fsSrc) {
+    const vs = this._compileShader(gl, gl.VERTEX_SHADER, vsSrc);
+    const fs = this._compileShader(gl, gl.FRAGMENT_SHADER, fsSrc);
+    if (!vs || !fs) return null;
+    const prog = gl.createProgram();
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      gl.deleteProgram(prog);
+      return null;
+    }
+    return prog;
+  }
+
+  _setupWebGL(gl) {
+    const lineProg = this._linkProgram(gl, LINE_VS, LINE_FS);
+    const quadProg = this._linkProgram(gl, QUAD_VS, QUAD_FS);
+    if (!lineProg || !quadProg) return false;
+
+    this.glRes = {
+      lineProg,
+      linePosLoc: gl.getAttribLocation(lineProg, 'aPos'),
+      lineColLoc: gl.getAttribLocation(lineProg, 'aColor'),
+      lineResLoc: gl.getUniformLocation(lineProg, 'uRes'),
+      lineBuf: gl.createBuffer(),
+      lineData: new Float32Array(MAX_LINES * 2 * 6),
+      lineVerts: 0,
+
+      quadProg,
+      quadPosLoc: gl.getAttribLocation(quadProg, 'aPos'),
+      quadUvLoc: gl.getAttribLocation(quadProg, 'aUv'),
+      quadColLoc: gl.getAttribLocation(quadProg, 'aColor'),
+      quadMetaLoc: gl.getAttribLocation(quadProg, 'aMeta'),
+      quadResLoc: gl.getUniformLocation(quadProg, 'uRes'),
+      quadBuf: gl.createBuffer(),
+      quadIdxBuf: gl.createBuffer(),
+      quadData: new Float32Array(MAX_QUADS * 4 * 11),
+      quadCount: 0
+    };
+
+    const indices = new Uint16Array(MAX_QUADS * 6);
+    for (let i = 0; i < MAX_QUADS; i += 1) {
+      const v = i * 4;
+      const o = i * 6;
+      indices[o] = v;
+      indices[o + 1] = v + 1;
+      indices[o + 2] = v + 2;
+      indices[o + 3] = v;
+      indices[o + 4] = v + 2;
+      indices[o + 5] = v + 3;
+    }
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.glRes.quadIdxBuf);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.glRes.lineBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, this.glRes.lineData.byteLength, gl.DYNAMIC_DRAW);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.glRes.quadBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, this.glRes.quadData.byteLength, gl.DYNAMIC_DRAW);
+
+    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.clearColor(0, 0, 0, 0);
+    return true;
+  }
+
+  _makeRadialSprite2d(size, stops) {
     const off = document.createElement('canvas');
     off.width = size;
     off.height = size;
@@ -2096,105 +2595,164 @@ class StarfieldRenderer {
     return off;
   }
 
-  _createPreRenderedSprites() {
-    this.sprites = {
-      // Anchor star cool resting pearl (halo + corona + core in 1 drawImage!)
-      anchorCool: this._makeRadialSprite(160, [
-        [0.0,  'rgba(255, 255, 255, 1.0)'],
-        [0.05, 'rgba(236, 243, 255, 0.96)'],
-        [0.14, 'rgba(215, 226, 252, 0.46)'],
-        [0.34, 'rgba(180, 198, 244, 0.18)'],
-        [0.64, 'rgba(155, 178, 236, 0.06)'],
-        [1.0,  'rgba(0, 0, 0, 0)']
-      ]),
-      // Anchor star warm incandescent ivory-gold
-      anchorWarm: this._makeRadialSprite(160, [
-        [0.0,  'rgba(255, 255, 255, 1.0)'],
-        [0.06, 'rgba(255, 246, 220, 0.98)'],
-        [0.16, 'rgba(252, 222, 162, 0.62)'],
-        [0.38, 'rgba(246, 204, 130, 0.24)'],
-        [0.68, 'rgba(240, 186, 112, 0.08)'],
-        [1.0,  'rgba(0, 0, 0, 0)']
-      ]),
-      // Companion star resting (silver-lavender)
-      compRest: this._makeRadialSprite(64, [
-        [0.0,  'rgba(255, 255, 255, 0.92)'],
-        [0.16, 'rgba(214, 222, 248, 0.72)'],
-        [0.42, 'rgba(196, 208, 245, 0.22)'],
-        [1.0,  'rgba(0, 0, 0, 0)']
-      ]),
-      // Companion star lit (rose-champagne)
-      compLit: this._makeRadialSprite(64, [
-        [0.0,  'rgba(255, 255, 255, 1.0)'],
-        [0.16, 'rgba(255, 232, 206, 0.92)'],
-        [0.42, 'rgba(255, 198, 152, 0.36)'],
-        [0.72, 'rgba(255, 188, 144, 0.10)'],
-        [1.0,  'rgba(0, 0, 0, 0)']
-      ]),
-      // Orbiting stardust motes
-      moteCool: this._makeRadialSprite(16, [
-        [0.0, 'rgba(255, 255, 255, 0.92)'],
-        [0.45, 'rgba(214, 228, 255, 0.42)'],
+  _init2dSprites() {
+    if (this.sprites2d) return;
+    this.sprites2d = {
+      anchorCool: this._makeRadialSprite2d(144, [
+        [0.0, 'rgba(255, 255, 255, 1.0)'],
+        [0.06, 'rgba(236, 244, 255, 0.96)'],
+        [0.16, 'rgba(210, 226, 255, 0.44)'],
+        [0.40, 'rgba(174, 198, 244, 0.16)'],
         [1.0, 'rgba(0, 0, 0, 0)']
       ]),
-      moteWarm: this._makeRadialSprite(16, [
-        [0.0, 'rgba(255, 250, 232, 0.96)'],
-        [0.45, 'rgba(255, 218, 164, 0.48)'],
+      anchorWarm: this._makeRadialSprite2d(144, [
+        [0.0, 'rgba(255, 255, 255, 1.0)'],
+        [0.07, 'rgba(255, 246, 224, 0.98)'],
+        [0.18, 'rgba(248, 216, 154, 0.62)'],
+        [0.44, 'rgba(240, 194, 122, 0.22)'],
+        [1.0, 'rgba(0, 0, 0, 0)']
+      ]),
+      compRest: this._makeRadialSprite2d(56, [
+        [0.0, 'rgba(255, 255, 255, 0.94)'],
+        [0.16, 'rgba(208, 222, 246, 0.72)'],
+        [0.46, 'rgba(188, 206, 240, 0.20)'],
+        [1.0, 'rgba(0, 0, 0, 0)']
+      ]),
+      compLit: this._makeRadialSprite2d(56, [
+        [0.0, 'rgba(255, 255, 255, 1.0)'],
+        [0.16, 'rgba(255, 232, 206, 0.92)'],
+        [0.46, 'rgba(242, 190, 155, 0.34)'],
+        [1.0, 'rgba(0, 0, 0, 0)']
+      ]),
+      moteCool: this._makeRadialSprite2d(16, [
+        [0.0, 'rgba(255, 255, 255, 0.92)'],
+        [0.45, 'rgba(210, 226, 255, 0.42)'],
+        [1.0, 'rgba(0, 0, 0, 0)']
+      ]),
+      moteWarm: this._makeRadialSprite2d(16, [
+        [0.0, 'rgba(255, 250, 234, 0.96)'],
+        [0.45, 'rgba(246, 212, 156, 0.48)'],
         [1.0, 'rgba(0, 0, 0, 0)']
       ])
     };
   }
 
-  _getStarSprite(rgb) {
+  _getStarSprite2d(rgb) {
     const key = `${rgb[0]},${rgb[1]},${rgb[2]}`;
-    if (this.spriteCache.has(key)) return this.spriteCache.get(key);
-
-    // 48x48 uses 44% less memory than 64x64 while staying completely soft
-    const size = 48;
-    const off = this._makeRadialSprite(size, [
-      [0.0,  'rgba(255, 255, 255, 1.0)'],
-      [0.15, `rgba(${Math.min(255, rgb[0] + 45)}, ${Math.min(255, rgb[1] + 45)}, ${Math.min(255, rgb[2] + 45)}, 0.92)`],
-      [0.38, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.35)`],
-      [0.70, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.08)`],
-      [1.0,  'rgba(0, 0, 0, 0)']
+    if (this.spriteCache2d.has(key)) return this.spriteCache2d.get(key);
+    const off = this._makeRadialSprite2d(48, [
+      [0.0, 'rgba(255, 255, 255, 1.0)'],
+      [0.14, `rgba(${Math.min(255, rgb[0] + 45)}, ${Math.min(255, rgb[1] + 45)}, ${Math.min(255, rgb[2] + 45)}, 0.92)`],
+      [0.36, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.34)`],
+      [0.72, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.07)`],
+      [1.0, 'rgba(0, 0, 0, 0)']
     ]);
-    this.spriteCache.set(key, off);
+    this.spriteCache2d.set(key, off);
     return off;
   }
 
-  setProfile(perfMode) {
-    this.profile = PERF_PROFILES[perfMode] || PERF_PROFILES.eco;
-    this.resize();
-    this._initBackgroundDust();
-    while (this.stars.length > this.profile.maxStars) {
-      this.stars.shift();
+  /* -- Single-Paint Static Deep-Field & Astrolabe Layer (0% Per-Frame CPU) -- */
+  _renderStaticLayer() {
+    const ctx = this.staticCtx;
+    if (!ctx) return;
+    const w = this.width;
+    const h = this.height;
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const minDim = Math.min(w, h);
+
+    ctx.clearRect(0, 0, w, h);
+
+    // 1. Whisper-faint tilted Milky Way starlight veil
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-0.42);
+    const mw = ctx.createLinearGradient(0, -minDim * 0.42, 0, minDim * 0.42);
+    mw.addColorStop(0.0, 'rgba(148, 178, 232, 0)');
+    mw.addColorStop(0.35, 'rgba(148, 178, 232, 0.018)');
+    mw.addColorStop(0.5, 'rgba(182, 206, 246, 0.036)');
+    mw.addColorStop(0.65, 'rgba(148, 178, 232, 0.018)');
+    mw.addColorStop(1.0, 'rgba(148, 178, 232, 0)');
+    ctx.fillStyle = mw;
+    ctx.fillRect(-w, -minDim * 0.42, w * 2, minDim * 0.84);
+    ctx.restore();
+
+    // 2. Crisp pinpoint deep-field background stars
+    for (let i = 0; i < this.staticStars.length; i += 1) {
+      const st = this.staticStars[i];
+      const sx = st.nx * w;
+      const sy = st.ny * h;
+      ctx.fillStyle = `rgba(${st.tint[0]},${st.tint[1]},${st.tint[2]},${st.alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, st.r, 0, Math.PI * 2);
+      ctx.fill();
     }
-    this._syncScheduling();
+
+    // 3. Delicate Observatory Astrolabe / Meridian Arcs
+    if (this.showMeridian) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(198, 218, 250, 0.048)';
+      ctx.lineWidth = 1;
+
+      const rOuter = Math.max(160, minDim * 0.42);
+      const rMid = rOuter * 0.64;
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, rOuter, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.setLineDash([2, 8]);
+      ctx.strokeStyle = 'rgba(198, 218, 250, 0.036)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, rMid, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Subtle 12-hour cardinal & meridian degree ticks on outer ring
+      ctx.strokeStyle = 'rgba(206, 224, 252, 0.075)';
+      for (let t = 0; t < 24; t += 1) {
+        const ang = (t / 24) * Math.PI * 2;
+        const len = t % 6 === 0 ? 8 : 4;
+        const x1 = cx + Math.cos(ang) * (rOuter - len);
+        const y1 = cy + Math.sin(ang) * (rOuter - len);
+        const x2 = cx + Math.cos(ang) * (rOuter + len * 0.35);
+        const y2 = cy + Math.sin(ang) * (rOuter + len * 0.35);
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      }
+
+      // Faint celestial equator curve
+      ctx.strokeStyle = 'rgba(198, 218, 250, 0.032)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rOuter * 1.18, rOuter * 0.34, -0.24, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   resize() {
     this.width = Math.max(1, window.innerWidth);
     this.height = Math.max(1, window.innerHeight);
-    this.dpr = Math.min(this.profile.maxDpr, window.devicePixelRatio || 1);
+    this.dpr = Math.min(1.5, window.devicePixelRatio || 1);
+
+    this.staticCanvas.width = Math.max(1, Math.floor(this.width * this.dpr));
+    this.staticCanvas.height = Math.max(1, Math.floor(this.height * this.dpr));
+    this.staticCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this._renderStaticLayer();
+
     this.canvas.width = Math.max(1, Math.floor(this.width * this.dpr));
     this.canvas.height = Math.max(1, Math.floor(this.height * this.dpr));
-    this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    // Render one fresh frame immediately on resize
-    if (!document.hidden) {
-      this._renderToContext(this.ctx, this.width, this.height);
-    }
-  }
 
-  _initBackgroundDust() {
-    const count = this.profile.dustCount;
-    this.bgDust = [];
-    for (let i = 0; i < count; i += 1) {
-      this.bgDust.push({
-        nx: Math.random(),
-        ny: Math.random(),
-        sz: i % 3 === 0 ? 1.7 : 1.15,
-        bucket: i % 3
-      });
+    if (this.gl) {
+      this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    } else if (this.ctx2d) {
+      this.ctx2d.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    }
+
+    if (!document.hidden) {
+      this._renderMain();
     }
   }
 
@@ -2205,10 +2763,11 @@ class StarfieldRenderer {
         nx: 0.5,
         ny: 0.5,
         radius: 14,
-        maxRadius: Math.min(this.width, this.height) * 0.44,
+        maxRadius: Math.min(this.width, this.height) * 0.46,
         alpha: 0.52,
-        rgb: [248, 217, 152],
-        speed: 170
+        rgb: [243, 209, 146],
+        speed: 185,
+        kind: 'anchor'
       });
     }
     this.isLit = next;
@@ -2218,9 +2777,49 @@ class StarfieldRenderer {
     this.showFilaments = !!show;
   }
 
+  setShowMeridian(show) {
+    this.showMeridian = !!show;
+    this._renderStaticLayer();
+  }
+
+  setCalmMotion(calm) {
+    this.calmMotion = !!calm;
+  }
+
   setModalPaused(paused) {
     this.modalPaused = !!paused;
     this._syncScheduling();
+  }
+
+  setHoveredTarget(target) {
+    this.hoveredTarget = target || null;
+  }
+
+  triggerSkyRipple(clientX, clientY) {
+    const nx = clamp(clientX / Math.max(1, this.width), 0, 1);
+    const ny = clamp(clientY / Math.max(1, this.height), 0, 1);
+    if (this.ripples.length < 20) {
+      this.ripples.push({
+        nx,
+        ny,
+        radius: 4,
+        maxRadius: Math.min(this.width, this.height) * 0.24,
+        alpha: 0.36,
+        rgb: this.isLit ? [243, 209, 146] : [182, 214, 255],
+        speed: 130,
+        kind: 'touch'
+      });
+    }
+    // Gently shimmer nearby stars as the ripple originates
+    for (let i = 0; i < this.stars.length; i += 1) {
+      const s = this.stars[i];
+      const dx = (s.nx - nx) * this.width;
+      const dy = (s.ny - ny) * this.height;
+      const d = Math.hypot(dx, dy);
+      if (d < 220) {
+        s.shimmerBoost = Math.max(s.shimmerBoost, (1 - d / 220) * 0.85);
+      }
+    }
   }
 
   setPipTarget(targetCanvas, active) {
@@ -2228,7 +2827,8 @@ class StarfieldRenderer {
     this.pipTargetCtx = targetCanvas ? targetCanvas.getContext('2d', { alpha: false }) : null;
     this.pipActive = !!active;
     if (this.pipTargetCanvas && this.pipTargetCtx) {
-      this._renderToContext(this.pipTargetCtx, this.pipTargetCanvas.width, this.pipTargetCanvas.height);
+      this._init2dSprites();
+      this._renderPipCanvas(this.pipTargetCtx, this.pipTargetCanvas.width, this.pipTargetCanvas.height);
     }
     this._syncScheduling();
   }
@@ -2238,13 +2838,6 @@ class StarfieldRenderer {
     this._syncScheduling();
   }
 
-  /**
-   * Central low-power scheduler:
-   * - Hidden & no PiP: 0 timers, 0 rAF -> ~0% CPU.
-   * - Hidden & PiP active: lightweight interval rendering ONLY the tiny PiP canvas.
-   * - Visible & modal covering screen (no PiP): paused -> ~0% CPU.
-   * - Visible: rAF gated strictly to profile.fps (20 / 30 / 60 FPS).
-   */
   _syncScheduling() {
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
@@ -2257,7 +2850,7 @@ class StarfieldRenderer {
 
     if (document.hidden) {
       if (this.pipActive && this.pipTargetCanvas && this.pipTargetCtx) {
-        const intervalMs = Math.max(50, Math.round(1000 / this.profile.pipFps));
+        this._init2dSprites();
         this.lastStepAt = performance.now();
         this.bgPipTimer = setInterval(() => {
           if (!this.pipActive || !this.pipTargetCanvas || !this.pipTargetCtx) return;
@@ -2266,9 +2859,9 @@ class StarfieldRenderer {
             const dt = clamp((now - this.lastStepAt) / 1000, 0, 0.15);
             this.lastStepAt = now;
             this._update(dt);
-            this._renderToContext(this.pipTargetCtx, this.pipTargetCanvas.width, this.pipTargetCanvas.height);
+            this._renderPipCanvas(this.pipTargetCtx, this.pipTargetCanvas.width, this.pipTargetCanvas.height);
           } catch (_) {}
-        }, intervalMs);
+        }, 72);
       }
       return;
     }
@@ -2277,26 +2870,25 @@ class StarfieldRenderer {
       return;
     }
 
-    const frameInterval = 1000 / this.profile.fps;
-    const pipInterval = 1000 / this.profile.pipFps;
     this.lastStepAt = performance.now();
-
     const tick = (now) => {
       this.rafId = null;
       if (document.hidden || (this.modalPaused && !this.pipActive)) return;
 
-      if (now - this.lastRenderAt >= frameInterval - 1.5) {
+      // Native silky refresh by default; optional calmMotion gently paces to ~30 FPS
+      const minInterval = this.calmMotion ? 32 : 0;
+      if (!minInterval || now - this.lastRenderAt >= minInterval) {
         try {
-          const dt = clamp((now - this.lastStepAt) / 1000, 0, 0.12);
+          const dt = clamp((now - this.lastStepAt) / 1000, 0, 0.1);
           this.lastStepAt = now;
           this.lastRenderAt = now;
           this._update(dt);
           if (!this.modalPaused) {
-            this._renderToContext(this.ctx, this.width, this.height);
+            this._renderMain();
           }
-          if (this.pipActive && this.pipTargetCanvas && this.pipTargetCtx && (now - this.lastPipRenderAt >= pipInterval - 1.5)) {
+          if (this.pipActive && this.pipTargetCanvas && this.pipTargetCtx && (now - this.lastPipRenderAt >= 66)) {
             this.lastPipRenderAt = now;
-            this._renderToContext(this.pipTargetCtx, this.pipTargetCanvas.width, this.pipTargetCanvas.height);
+            this._renderPipCanvas(this.pipTargetCtx, this.pipTargetCanvas.width, this.pipTargetCanvas.height);
           }
         } catch (err) {
           if (now - this.errorThrottleAt > 5000) {
@@ -2322,17 +2914,19 @@ class StarfieldRenderer {
   _companionCoords(comp, w, h) {
     const cx = w * 0.5;
     const cy = h * 0.5;
-    const rx = Math.max(64, w * 0.43);
-    const ry = Math.max(54, h * 0.41);
+    const rx = Math.max(64, w * 0.42);
+    const ry = Math.max(54, h * 0.40);
     const minDim = Math.max(110, Math.min(w, h));
-    const innerPad = Math.max(46, minDim * 0.21);
+    const innerPad = Math.max(54, minDim * 0.21);
 
     const xSpan = Math.max(16, rx - innerPad);
     const ySpan = Math.max(16, ry - innerPad);
-    const px = cx + Math.cos(comp.angle) * (innerPad + comp.radialT * xSpan);
-    const py = cy + Math.sin(comp.angle) * (innerPad + comp.radialT * ySpan);
-    const padX = Math.min(28, w * 0.08);
-    const padY = Math.min(44, h * 0.12);
+    // Very slow celestial drift around the anchor
+    const driftAng = comp.angle + this.time * 0.0045 * comp.orbitDir * (this.calmMotion ? 0.4 : 1);
+    const px = cx + Math.cos(driftAng) * (innerPad + comp.radialT * xSpan);
+    const py = cy + Math.sin(driftAng) * (innerPad + comp.radialT * ySpan);
+    const padX = Math.min(34, w * 0.08);
+    const padY = Math.min(48, h * 0.12);
     return {
       x: clamp(px, padX, Math.max(padX + 1, w - padX)),
       y: clamp(py, padY, Math.max(padY + 1, h - padY))
@@ -2347,13 +2941,14 @@ class StarfieldRenderer {
       existing.leaving = false;
       if (becameLit) {
         const pos = this._companionCoords(existing, this.width, this.height);
+        this._spawnCompanionResonance(pos.x / Math.max(1, this.width), pos.y / Math.max(1, this.height));
         this.ripples.push({
           nx: pos.x / Math.max(1, this.width),
           ny: pos.y / Math.max(1, this.height),
           radius: 8,
-          maxRadius: 46,
-          alpha: 0.44,
-          rgb: [255, 206, 160],
+          maxRadius: 48,
+          alpha: 0.45,
+          rgb: [242, 190, 155],
           speed: 44
         });
       }
@@ -2371,19 +2966,36 @@ class StarfieldRenderer {
       phase: ((h1 ^ h2) % 628) / 100,
       orbitDir: (h1 & 1) ? 1 : -1,
       alpha: 0,
+      joinedAt: Date.now(),
       leaving: false
     };
     this.companions.set(peerId, comp);
 
     const pos = this._companionCoords(comp, this.width, this.height);
+    const nx = pos.x / Math.max(1, this.width);
+    const ny = pos.y / Math.max(1, this.height);
+    if (lit) {
+      this._spawnCompanionResonance(nx, ny);
+    }
     this.ripples.push({
-      nx: pos.x / Math.max(1, this.width),
-      ny: pos.y / Math.max(1, this.height),
+      nx,
+      ny,
       radius: 5,
-      maxRadius: lit ? 44 : 28,
-      alpha: lit ? 0.42 : 0.22,
-      rgb: lit ? [255, 206, 160] : [206, 218, 248],
+      maxRadius: lit ? 46 : 28,
+      alpha: lit ? 0.44 : 0.24,
+      rgb: lit ? [242, 190, 155] : [200, 214, 240],
       speed: 36
+    });
+  }
+
+  _spawnCompanionResonance(targetNx, targetNy) {
+    if (this.resonanceArcs.length >= 8) this.resonanceArcs.shift();
+    this.resonanceArcs.push({
+      tx: targetNx,
+      ty: targetNy,
+      age: 0,
+      duration: 4.8,
+      rgb: [242, 196, 152]
     });
   }
 
@@ -2406,43 +3018,73 @@ class StarfieldRenderer {
     this.slewWaves.push({
       radius: 12,
       maxRadius: Math.hypot(this.width, this.height) * 0.62,
-      rgb: (sourceMeta && sourceMeta.rgb) || [200, 220, 255],
+      rgb: (sourceMeta && sourceMeta.rgb) || [220, 232, 255],
       alpha: 0.34
     });
   }
 
-  spawnPresenceStar(rgb) {
+  spawnPresenceStar(ev) {
+    const baseRgb = (ev && ev.rgb) || [220, 232, 255];
+    const tempShift = Math.round((Math.random() - 0.5) * 24);
+    const rgb = [
+      clamp(baseRgb[0] + tempShift, 110, 255),
+      clamp(baseRgb[1] + Math.round(tempShift * 0.25), 110, 255),
+      clamp(baseRgb[2] - tempShift, 110, 255)
+    ];
     const cx = this.width * 0.5;
     const cy = this.height * 0.5;
     const minDim = Math.max(120, Math.min(this.width, this.height));
 
+    // Spawn comfortably inside the horizon envelope (never clipped at the rim)
     let x = cx;
     let y = cy;
-    for (let attempt = 0; attempt < 8; attempt += 1) {
-      x = this.width * (0.06 + Math.random() * 0.88);
-      y = this.height * (0.08 + Math.random() * 0.84);
-      if (Math.hypot(x - cx, y - cy) > Math.max(76, minDim * 0.16)) break;
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      x = this.width * (0.10 + Math.random() * 0.80);
+      y = this.height * (0.11 + Math.random() * 0.78);
+      if (Math.hypot(x - cx, y - cy) > Math.max(82, minDim * 0.17)) break;
     }
 
-    const layer = Math.random() < 0.32 ? 0 : (Math.random() < 0.68 ? 1 : 2);
-    const baseSize = layer === 0 ? 7.5 : (layer === 1 ? 11.5 : 15.5);
-    const driftSpeed = (layer + 1) * 1.5;
-    const angle = Math.random() * Math.PI * 2;
+    const layer = Math.random() < 0.34 ? 0 : (Math.random() < 0.72 ? 1 : 2);
+    const baseSize = layer === 0 ? 10.5 : (layer === 1 ? 15.0 : 20.5);
     const nx = x / Math.max(1, this.width);
     const ny = y / Math.max(1, this.height);
 
+    // Gentle tangential sidereal drift + slight random breeze so stars arc softly across the dome
+    const dx = x - cx;
+    const dy = y - cy;
+    const dist = Math.max(1, Math.hypot(dx, dy));
+    const tangX = -dy / dist;
+    const tangY = dx / dist;
+    const speed = (0.75 + layer * 0.45) * (0.8 + Math.random() * 0.45);
+    const jitterAng = (Math.random() - 0.5) * 0.9;
+    const cosJ = Math.cos(jitterAng);
+    const sinJ = Math.sin(jitterAng);
+    const vx = (tangX * cosJ - tangY * sinJ) * speed;
+    const vy = (tangX * sinJ + tangY * cosJ) * speed;
+
+    // Short arrival trail origin slightly behind trajectory
+    const trailAngle = Math.atan2(vy, vx) + Math.PI;
     const star = {
       nx,
       ny,
-      vx: Math.cos(angle) * driftSpeed,
-      vy: Math.sin(angle) * driftSpeed,
+      vx,
+      vy,
+      trailDx: Math.cos(trailAngle) * (24 + layer * 10),
+      trailDy: Math.sin(trailAngle) * (24 + layer * 10),
       layer,
-      size: baseSize * (0.82 + Math.random() * 0.38),
-      rgb: rgb || [200, 220, 255],
+      size: baseSize * (0.85 + Math.random() * 0.35),
+      rgb,
+      color: (ev && ev.color) || `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`,
+      sourceId: (ev && ev.sourceId) || 'auto',
+      primary: (ev && ev.primary) || 'Someone focusing quietly',
+      meta: (ev && ev.meta) || 'Quiet Sky',
+      createdAt: Date.now(),
       age: 0,
-      life: 110 + Math.random() * 90,
+      life: 115 + Math.random() * 95,
       twinklePhase: Math.random() * Math.PI * 2,
-      twinkleSpeed: 0.7 + Math.random() * 1.0,
+      twinkleSpeed: 0.65 + Math.random() * 0.9,
+      shimmerBoost: 0,
+      edgeFade: 1,
       dissolving: false,
       dissolveAge: 0
     };
@@ -2454,14 +3096,14 @@ class StarfieldRenderer {
         nx,
         ny,
         radius: 2,
-        maxRadius: 22 + layer * 8,
-        alpha: 0.30,
+        maxRadius: 24 + layer * 8,
+        alpha: 0.28,
         rgb: star.rgb,
-        speed: 28
+        speed: 30
       });
     }
 
-    if (this.stars.length > this.profile.maxStars) {
+    if (this.stars.length > MAX_STARS) {
       for (const s of this.stars) {
         if (!s.dissolving) {
           s.dissolving = true;
@@ -2470,15 +3112,23 @@ class StarfieldRenderer {
         }
       }
     }
+
+    return star;
   }
 
-  syncExactCount(targetCount, rgb) {
-    const desired = clamp(Math.round(targetCount), 0, this.profile.maxStars);
+  syncExactCount(targetCount, meta) {
+    const desired = clamp(Math.round(targetCount), 0, MAX_STARS);
     const active = this.stars.filter((s) => !s.dissolving);
     if (active.length < desired) {
       const toAdd = Math.min(desired - active.length, 24);
       for (let i = 0; i < toAdd; i += 1) {
-        this.spawnPresenceStar(rgb);
+        this.spawnPresenceStar({
+          sourceId: 'custom',
+          rgb: meta.rgb,
+          color: meta.color,
+          primary: 'Quiet reader present',
+          meta: 'Custom Library'
+        });
       }
     } else if (active.length > desired) {
       const excess = active.length - desired;
@@ -2492,32 +3142,100 @@ class StarfieldRenderer {
   isPointOnAnchor(clientX, clientY) {
     const cx = this.width * 0.5;
     const cy = this.height * 0.5;
-    return Math.hypot(clientX - cx, clientY - cy) <= 58;
+    return Math.hypot(clientX - cx, clientY - cy) <= 56;
+  }
+
+  hitTest(clientX, clientY) {
+    const cx = this.width * 0.5;
+    const cy = this.height * 0.5;
+    if (Math.hypot(clientX - cx, clientY - cy) <= 54) {
+      return {
+        type: 'anchor',
+        x: cx,
+        y: cy,
+        color: this.isLit ? '#f3d192' : '#dce8ff'
+      };
+    }
+
+    // Check companion stars first (higher visual prominence)
+    let bestComp = null;
+    let bestDist = 26;
+    for (const comp of this.companions.values()) {
+      if (comp.alpha < 0.2) continue;
+      const pos = this._companionCoords(comp, this.width, this.height);
+      const d = Math.hypot(clientX - pos.x, clientY - pos.y);
+      if (d < bestDist) {
+        bestDist = d;
+        bestComp = { type: 'companion', comp, x: pos.x, y: pos.y };
+      }
+    }
+    if (bestComp) return bestComp;
+
+    // Check human presence stars
+    let bestStar = null;
+    bestDist = 24;
+    for (let i = 0; i < this.stars.length; i += 1) {
+      const s = this.stars[i];
+      if (s.dissolving || s.edgeFade < 0.15) continue;
+      const sx = s.nx * this.width;
+      const sy = s.ny * this.height;
+      const d = Math.hypot(clientX - sx, clientY - sy);
+      if (d < bestDist) {
+        bestDist = d;
+        bestStar = { type: 'star', star: s, x: sx, y: sy };
+      }
+    }
+    return bestStar;
+  }
+
+  _computeEdgeFade(nx, ny) {
+    const fx = smoothstep(-0.01, 0.085, nx) * smoothstep(1.01, 0.915, nx);
+    const fy = smoothstep(-0.01, 0.085, ny) * smoothstep(1.01, 0.915, ny);
+    return fx * fy;
   }
 
   _update(dt) {
-    this.time += dt;
+    const motionScale = this.calmMotion ? 0.42 : 1.0;
+    this.time += dt * motionScale;
 
     const targetBlend = this.isLit ? 1 : 0;
-    this.litBlend += (targetBlend - this.litBlend) * clamp(dt * 2.4, 0, 1);
+    this.litBlend += (targetBlend - this.litBlend) * clamp(dt * 2.2, 0, 1);
 
     const w = Math.max(1, this.width);
     const h = Math.max(1, this.height);
+    const cx = w * 0.5;
+    const cy = h * 0.5;
 
     for (let i = this.stars.length - 1; i >= 0; i -= 1) {
       const s = this.stars[i];
       s.age += dt;
-      s.nx += (s.vx * dt) / w;
-      s.ny += (s.vy * dt) / h;
+      if (s.shimmerBoost > 0.001) {
+        s.shimmerBoost = Math.max(0, s.shimmerBoost - dt * 0.65);
+      }
 
-      if (s.nx < 0.02) s.nx = 0.98;
-      else if (s.nx > 0.98) s.nx = 0.02;
-      if (s.ny < 0.03) s.ny = 0.97;
-      else if (s.ny > 0.97) s.ny = 0.03;
+      // Gentle sidereal curvature keeps stars gliding gracefully without harsh straight-line exits
+      const x = s.nx * w;
+      const y = s.ny * h;
+      const dx = x - cx;
+      const dy = y - cy;
+      const dist = Math.max(24, Math.hypot(dx, dy));
+      const orbitBias = this.litBlend * 0.25 + 0.12;
+      const curVx = s.vx + (-dy / dist) * orbitBias;
+      const curVy = s.vy + (dx / dist) * orbitBias;
+
+      s.nx += (curVx * dt * motionScale) / w;
+      s.ny += (curVy * dt * motionScale) / h;
+      s.edgeFade = this._computeEdgeFade(s.nx, s.ny);
+
+      // Seamless horizon exit: star is already 0% opacity past the border — never teleports!
+      if (s.nx < -0.025 || s.nx > 1.025 || s.ny < -0.025 || s.ny > 1.025) {
+        this.stars.splice(i, 1);
+        continue;
+      }
 
       if (s.dissolving) {
         s.dissolveAge += dt;
-        if (s.dissolveAge >= 0.75) this.stars.splice(i, 1);
+        if (s.dissolveAge >= 0.9) this.stars.splice(i, 1);
       } else if (s.age >= s.life) {
         s.dissolving = true;
         s.dissolveAge = 0;
@@ -2526,7 +3244,7 @@ class StarfieldRenderer {
 
     for (const [id, comp] of this.companions.entries()) {
       const targetAlpha = comp.leaving ? 0 : 1;
-      comp.alpha += (targetAlpha - comp.alpha) * clamp(dt * (comp.leaving ? 1.8 : 2.2), 0, 1);
+      comp.alpha += (targetAlpha - comp.alpha) * clamp(dt * (comp.leaving ? 1.7 : 2.1), 0, 1);
       const targetLit = comp.lit ? 1 : 0;
       comp.litBlend += (targetLit - comp.litBlend) * clamp(dt * 2.2, 0, 1);
       if (comp.leaving && comp.alpha < 0.015) {
@@ -2545,102 +3263,387 @@ class StarfieldRenderer {
       sw.radius += 520 * dt;
       if (sw.radius >= sw.maxRadius) this.slewWaves.splice(i, 1);
     }
+
+    for (let i = this.resonanceArcs.length - 1; i >= 0; i -= 1) {
+      const arc = this.resonanceArcs[i];
+      arc.age += dt;
+      if (arc.age >= arc.duration) this.resonanceArcs.splice(i, 1);
+    }
   }
 
-  _renderToContext(ctx, w, h) {
+  _renderMain() {
+    if (this.gl) {
+      this._renderWebGL(this.width, this.height);
+    } else if (this.ctx2d) {
+      this._render2dFallback(this.ctx2d, this.width, this.height, true);
+    }
+  }
+
+  /* -- WebGL Zero-GC Batch Helpers -- */
+  _pushLine(x1, y1, r1, g1, b1, a1, x2, y2, r2, g2, b2, a2) {
+    const res = this.glRes;
+    if (res.lineVerts + 2 > MAX_LINES * 2) return;
+    const d = res.lineData;
+    let o = res.lineVerts * 6;
+    d[o] = x1; d[o + 1] = y1; d[o + 2] = r1; d[o + 3] = g1; d[o + 4] = b1; d[o + 5] = a1;
+    o += 6;
+    d[o] = x2; d[o + 1] = y2; d[o + 2] = r2; d[o + 3] = g2; d[o + 4] = b2; d[o + 5] = a2;
+    res.lineVerts += 2;
+  }
+
+  _pushQuad(cx, cy, halfSize, r, g, b, a, kind, param, extra) {
+    const res = this.glRes;
+    if (res.quadCount >= MAX_QUADS || a <= 0.004 || halfSize <= 0.25) return;
+    const d = res.quadData;
+    let o = res.quadCount * 4 * 11;
+    const x0 = cx - halfSize;
+    const y0 = cy - halfSize;
+    const x1 = cx + halfSize;
+    const y1 = cy + halfSize;
+
+    // v0: top-left
+    d[o] = x0; d[o + 1] = y0; d[o + 2] = 0; d[o + 3] = 0;
+    d[o + 4] = r; d[o + 5] = g; d[o + 6] = b; d[o + 7] = a;
+    d[o + 8] = kind; d[o + 9] = param; d[o + 10] = extra;
+    o += 11;
+    // v1: top-right
+    d[o] = x1; d[o + 1] = y0; d[o + 2] = 1; d[o + 3] = 0;
+    d[o + 4] = r; d[o + 5] = g; d[o + 6] = b; d[o + 7] = a;
+    d[o + 8] = kind; d[o + 9] = param; d[o + 10] = extra;
+    o += 11;
+    // v2: bottom-right
+    d[o] = x1; d[o + 1] = y1; d[o + 2] = 1; d[o + 3] = 1;
+    d[o + 4] = r; d[o + 5] = g; d[o + 6] = b; d[o + 7] = a;
+    d[o + 8] = kind; d[o + 9] = param; d[o + 10] = extra;
+    o += 11;
+    // v3: bottom-left
+    d[o] = x0; d[o + 1] = y1; d[o + 2] = 0; d[o + 3] = 1;
+    d[o + 4] = r; d[o + 5] = g; d[o + 6] = b; d[o + 7] = a;
+    d[o + 8] = kind; d[o + 9] = param; d[o + 10] = extra;
+
+    res.quadCount += 1;
+  }
+
+  _renderWebGL(w, h) {
+    const gl = this.gl;
+    const res = this.glRes;
     const cx = w * 0.5;
     const cy = h * 0.5;
     const isSmall = w < 480;
-    const scale = isSmall ? clamp(w / 620, 0.45, 0.85) : 1;
+    const scale = isSmall ? clamp(w / 620, 0.52, 0.88) : 1;
 
-    // 1. Pre-cached Nocturnal Sky Backdrop (1 drawImage, zero gradient allocations)
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = 1;
-    ctx.drawImage(this.bgSkyCanvas, 0, 0, w, h);
+    res.lineVerts = 0;
+    res.quadCount = 0;
 
-    // 2. Pre-cached Warm Horizon Glow (blended only when litBlend > 0.01)
-    if (this.litBlend > 0.01) {
-      ctx.globalAlpha = clamp(this.litBlend, 0, 1);
-      ctx.drawImage(this.bgWarmCanvas, 0, h * 0.42, w, h * 0.58);
-      ctx.globalAlpha = 1;
-    }
-
-    // 3. Batched Deep-Field Background Dust (3 fillStyle sets, zero arc/string churn)
-    for (let b = 0; b < 3; b += 1) {
-      ctx.fillStyle = DUST_STYLES[b];
-      for (let i = 0; i < this.bgDust.length; i += 1) {
-        const d = this.bgDust[i];
-        if (d.bucket !== b) continue;
-        ctx.fillRect(d.nx * w, d.ny * h, d.sz, d.sz);
-      }
-    }
-
-    // 4. Batched Constellation Filaments (squared distance, 2 stroke calls total)
+    // 1. Constellation Filaments (smooth distance + horizon edge fade)
     if (this.showFilaments && !isSmall && this.stars.length > 1) {
-      const maxDist = clamp(Math.min(w, h) * 0.155, 85, 160);
+      const maxDist = clamp(Math.min(w, h) * 0.165, 92, 175);
       const maxDistSq = maxDist * maxDist;
-      const halfDistSq = maxDistSq * 0.36;
-      const starCount = this.stars.length;
+      const n = this.stars.length;
 
-      ctx.lineWidth = 0.65;
-      ctx.beginPath();
-      let hasNear = false;
-      const farSegs = [];
-
-      for (let i = 0; i < starCount; i += 1) {
+      for (let i = 0; i < n; i += 1) {
         const a = this.stars[i];
-        if (a.dissolving || a.age < 0.8) continue;
+        if (a.dissolving || a.age < 0.7 || a.edgeFade < 0.05) continue;
         const ax = a.nx * w;
         const ay = a.ny * h;
         let links = 0;
-        for (let j = i + 1; j < starCount && links < 2; j += 1) {
+        for (let j = i + 1; j < n && links < 2; j += 1) {
           const b = this.stars[j];
-          if (b.dissolving || b.layer !== a.layer || b.age < 0.8) continue;
+          if (b.dissolving || b.layer !== a.layer || b.age < 0.7 || b.edgeFade < 0.05) continue;
           const bx = b.nx * w;
           const by = b.ny * h;
           const dx = ax - bx;
           const dy = ay - by;
           const dSq = dx * dx + dy * dy;
           if (dSq < maxDistSq) {
-            if (dSq < halfDistSq) {
-              ctx.moveTo(ax, ay);
-              ctx.lineTo(bx, by);
-              hasNear = true;
-            } else {
-              farSegs.push(ax, ay, bx, by);
+            const distFade = 1.0 - Math.sqrt(dSq) / maxDist;
+            const alpha = distFade * distFade * a.edgeFade * b.edgeFade * (0.14 + this.litBlend * 0.04);
+            if (alpha > 0.008) {
+              const r = (a.rgb[0] + b.rgb[0]) / 510;
+              const g = (a.rgb[1] + b.rgb[1]) / 510;
+              const bl = (a.rgb[2] + b.rgb[2]) / 510;
+              this._pushLine(ax, ay, r, g, bl, alpha, bx, by, r, g, bl, alpha);
             }
             links += 1;
           }
         }
       }
-      if (hasNear) {
-        ctx.strokeStyle = 'rgba(196, 216, 255, 0.095)';
-        ctx.stroke();
-      }
-      if (farSegs.length > 0) {
-        ctx.beginPath();
-        for (let k = 0; k < farSegs.length; k += 4) {
-          ctx.moveTo(farSegs[k], farSegs[k + 1]);
-          ctx.lineTo(farSegs[k + 2], farSegs[k + 3]);
-        }
-        ctx.strokeStyle = 'rgba(196, 216, 255, 0.045)';
-        ctx.stroke();
+    }
+
+    // 2. Ephemeral Arrival Light Trails (when a new human star kindles)
+    for (let i = 0; i < this.stars.length; i += 1) {
+      const s = this.stars[i];
+      if (s.age > 1.8 || s.dissolving) continue;
+      const t = s.age / 1.8;
+      const a = (1 - t) * (1 - t) * 0.32 * s.edgeFade;
+      if (a <= 0.01) continue;
+      const sx = s.nx * w;
+      const sy = s.ny * h;
+      const tx = sx + s.trailDx * (1 - t * 0.65);
+      const ty = sy + s.trailDy * (1 - t * 0.65);
+      this._pushLine(
+        sx, sy, s.rgb[0] / 255, s.rgb[1] / 255, s.rgb[2] / 255, a,
+        tx, ty, s.rgb[0] / 255, s.rgb[1] / 255, s.rgb[2] / 255, 0.0
+      );
+    }
+
+    // 3. Companion Resonance Arcs (gossamer golden curve when a companion lights up)
+    for (let i = 0; i < this.resonanceArcs.length; i += 1) {
+      const arc = this.resonanceArcs[i];
+      const p = clamp(arc.age / arc.duration, 0, 1);
+      const env = Math.sin(p * Math.PI) * 0.24;
+      if (env <= 0.006) continue;
+      const x2 = arc.tx * w;
+      const y2 = arc.ty * h;
+      const mx = (cx + x2) * 0.5 - (y2 - cy) * 0.14;
+      const my = (cy + y2) * 0.5 + (x2 - cx) * 0.14;
+      const segs = 12;
+      const r = arc.rgb[0] / 255;
+      const g = arc.rgb[1] / 255;
+      const b = arc.rgb[2] / 255;
+      let px = cx;
+      let py = cy;
+      for (let k = 1; k <= segs; k += 1) {
+        const u = k / segs;
+        const inv = 1 - u;
+        const qx = inv * inv * cx + 2 * inv * u * mx + u * u * x2;
+        const qy = inv * inv * cy + 2 * inv * u * my + u * u * y2;
+        const segA1 = env * Math.sin(((k - 1) / segs) * Math.PI);
+        const segA2 = env * Math.sin(u * Math.PI);
+        this._pushLine(px, py, r, g, b, segA1, qx, qy, r, g, b, segA2);
+        px = qx;
+        py = qy;
       }
     }
 
-    // 5. Celestial Slew Waves
+    // 4. Celestial Slew Waves & Gossamer Ripples
     for (let i = 0; i < this.slewWaves.length; i += 1) {
       const sw = this.slewWaves[i];
       const prog = clamp(sw.radius / Math.max(1, sw.maxRadius), 0, 1);
       const a = sw.alpha * (1 - prog) * (1 - prog);
-      ctx.strokeStyle = `rgba(${sw.rgb[0]},${sw.rgb[1]},${sw.rgb[2]},${a.toFixed(2)})`;
-      ctx.lineWidth = 1.3;
-      ctx.beginPath();
-      ctx.arc(cx, cy, safeRadius(sw.radius * scale), 0, Math.PI * 2);
-      ctx.stroke();
+      const half = safeRadius(sw.radius * scale / 0.92);
+      const thick = clamp(2.2 / Math.max(12, half), 0.012, 0.08);
+      this._pushQuad(cx, cy, half, sw.rgb[0] / 255, sw.rgb[1] / 255, sw.rgb[2] / 255, a, 2.0, thick, 0);
     }
 
-    // 6. Gossamer Ripples
+    for (let i = 0; i < this.ripples.length; i += 1) {
+      const rp = this.ripples[i];
+      const prog = clamp(rp.radius / Math.max(1, rp.maxRadius), 0, 1);
+      const a = rp.alpha * (1 - prog) * (1 - prog);
+      const half = safeRadius(rp.radius * scale / 0.92);
+      const thick = clamp(2.0 / Math.max(10, half), 0.014, 0.12);
+      this._pushQuad(rp.nx * w, rp.ny * h, half, rp.rgb[0] / 255, rp.rgb[1] / 255, rp.rgb[2] / 255, a, 2.0, thick, 0);
+    }
+
+    // 5. Background Human Presence Stars (Photometric Core + Halo + Diffraction Glint)
+    for (let i = 0; i < this.stars.length; i += 1) {
+      const s = this.stars[i];
+      const fadeIn = smoothstep(0.0, 1.25, s.age);
+      const fadeOut = s.dissolving ? clamp(1 - s.dissolveAge / 0.9, 0, 1) : 1;
+      const kindle = s.age < 2.2 ? (1 - s.age / 2.2) : 0;
+      const twinkle = 0.86 + 0.14 * Math.sin(this.time * s.twinkleSpeed + s.twinklePhase);
+      const alpha = fadeIn * fadeOut * s.edgeFade * twinkle * (0.64 + s.layer * 0.15 + s.shimmerBoost * 0.35);
+      if (alpha <= 0.01) continue;
+
+      const half = safeRadius(s.size * (1.0 + kindle * 0.45 + s.shimmerBoost * 0.25) * scale);
+      const glint = clamp((s.layer === 2 ? 0.55 : (s.layer === 1 ? 0.22 : 0.0)) + kindle * 0.75 + s.shimmerBoost * 0.5, 0, 1.0);
+      this._pushQuad(
+        s.nx * w,
+        s.ny * h,
+        half,
+        s.rgb[0] / 255,
+        s.rgb[1] / 255,
+        s.rgb[2] / 255,
+        clamp(alpha, 0, 1),
+        0.0,
+        glint,
+        0
+      );
+    }
+
+    // 6. Live Companion Stars (Rose-Champagne Lit / Silver-Pearl Resting + Signature Ring + Orbiting Mote)
+    for (const comp of this.companions.values()) {
+      const a = clamp(comp.alpha, 0, 1);
+      if (a <= 0.01) continue;
+      const pos = this._companionCoords(comp, w, h);
+      const breath = 0.5 + 0.5 * Math.sin(this.time * 0.85 + comp.phase);
+      const lb = comp.litBlend;
+
+      const r = (204 + lb * (244 - 204)) / 255;
+      const g = (218 + lb * (194 - 218)) / 255;
+      const b = (245 + lb * (154 - 245)) / 255;
+      const half = safeRadius((15 + lb * 14 + breath * (2 + lb * 2.5)) * scale);
+      this._pushQuad(pos.x, pos.y, half, r, g, b, clamp(a * (0.78 + lb * 0.22), 0, 1), 0.0, 0.25 + lb * 0.55, 0);
+
+      const ringR = safeRadius((10 + lb * 4.4 + breath * 1.1) * scale);
+      const ringHalf = ringR / 0.86;
+      const ringThick = clamp(1.35 / Math.max(8, ringHalf), 0.025, 0.09);
+      this._pushQuad(pos.x, pos.y, ringHalf, r, g, b, clamp(a * (0.24 + lb * 0.42 + breath * 0.05), 0, 1), 1.0, ringThick, 0);
+
+      if (lb > 0.12) {
+        const mAng = this.time * 0.30 * comp.orbitDir + comp.phase;
+        const mx = pos.x + Math.cos(mAng) * ringR;
+        const my = pos.y + Math.sin(mAng) * ringR;
+        this._pushQuad(mx, my, 4.8 * scale, 1.0, 0.91, 0.76, clamp(a * lb * 0.95, 0, 1), 0.0, 0.0, 0);
+      }
+    }
+
+    // 7. Central Anchor Star (Celestial Pearl + Twin Airy Rings + 4 Orbiting Stardust Motes)
+    const breath = 0.5 + 0.5 * Math.sin((this.time * Math.PI * 2) / 7.2);
+    const lb = this.litBlend;
+    const ar = (214 + lb * (248 - 214)) / 255;
+    const ag = (228 + lb * (212 - 228)) / 255;
+    const ab = (255 + lb * (146 - 255)) / 255;
+
+    const anchorHalf = safeRadius((58 + lb * 56 + breath * (7 + lb * 10)) * scale);
+    this._pushQuad(cx, cy, anchorHalf, ar, ag, ab, 0.96, 0.0, 0.32 + lb * 0.52, 0);
+
+    const ring1R = safeRadius((26 + lb * 14 + breath * 2.1) * scale);
+    const ring2R = safeRadius((44 + lb * 22 + breath * 3.2) * scale);
+    const r1Half = ring1R / 0.86;
+    const r2Half = ring2R / 0.86;
+
+    this._pushQuad(cx, cy, r1Half, ar, ag, ab, clamp(0.18 + lb * 0.28 + breath * 0.04, 0, 1), 1.0, clamp(1.3 / r1Half, 0.015, 0.06), 0);
+    this._pushQuad(cx, cy, r2Half, 0.82, 0.88, 1.0, clamp(0.10 + lb * 0.16 + breath * 0.03, 0, 1), 1.0, clamp(1.05 / r2Half, 0.012, 0.05), 0);
+
+    const motes = [
+      { r: ring1R, speed: 0.16, offset: 0.4, sz: 5.5 * scale, alpha: 0.42 + lb * 0.52 },
+      { r: ring1R, speed: 0.16, offset: 3.54, sz: 4.3 * scale, alpha: 0.30 + lb * 0.45 },
+      { r: ring2R, speed: -0.10, offset: 1.2, sz: 4.8 * scale, alpha: 0.26 + lb * 0.46 },
+      { r: ring2R, speed: -0.10, offset: 4.35, sz: 4.0 * scale, alpha: 0.22 + lb * 0.38 }
+    ];
+    for (let i = 0; i < motes.length; i += 1) {
+      const m = motes[i];
+      const ang = this.time * m.speed + m.offset;
+      const mx = cx + Math.cos(ang) * m.r;
+      const my = cy + Math.sin(ang) * m.r;
+      this._pushQuad(mx, my, m.sz, ar, ag, ab, clamp(m.alpha, 0, 1), 0.0, 0.0, 0);
+    }
+
+    // 8. Hover Celestial Reticle (when inspecting a person-star)
+    if (this.hoveredTarget) {
+      const ht = this.hoveredTarget;
+      let hx = null;
+      let hy = null;
+      let hr = 18 * scale;
+      if (ht.type === 'star' && this.stars.includes(ht.star)) {
+        hx = ht.star.nx * w;
+        hy = ht.star.ny * h;
+        hr = 16 * scale;
+      } else if (ht.type === 'companion' && this.companions.has(ht.comp.id)) {
+        const pos = this._companionCoords(ht.comp, w, h);
+        hx = pos.x;
+        hy = pos.y;
+        hr = 22 * scale;
+      } else if (ht.type === 'anchor') {
+        hx = cx;
+        hy = cy;
+        hr = ring2R + 10 * scale;
+      }
+      if (hx !== null) {
+        this._pushQuad(hx, hy, hr, 0.96, 0.86, 0.64, 0.65, 3.0, 0.0, 0);
+      }
+    }
+
+    // --- Execute 2 Minimal GPU Draw Calls ---
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    // Draw Call 1: Constellation Filaments, Arrival Trails & Resonance Arcs
+    if (res.lineVerts > 0) {
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(res.lineProg);
+      gl.uniform2f(res.lineResLoc, w, h);
+      gl.bindBuffer(gl.ARRAY_BUFFER, res.lineBuf);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, res.lineData.subarray(0, res.lineVerts * 6));
+
+      gl.enableVertexAttribArray(res.linePosLoc);
+      gl.vertexAttribPointer(res.linePosLoc, 2, gl.FLOAT, false, 24, 0);
+      gl.enableVertexAttribArray(res.lineColLoc);
+      gl.vertexAttribPointer(res.lineColLoc, 4, gl.FLOAT, false, 24, 8);
+      gl.drawArrays(gl.LINES, 0, res.lineVerts);
+    }
+
+    // Draw Call 2: Additive Photometric Stars, Rings, Ripples & Reticle
+    if (res.quadCount > 0) {
+      gl.blendFunc(gl.ONE, gl.ONE);
+      gl.useProgram(res.quadProg);
+      gl.uniform2f(res.quadResLoc, w, h);
+      gl.bindBuffer(gl.ARRAY_BUFFER, res.quadBuf);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, res.quadData.subarray(0, res.quadCount * 4 * 11));
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, res.quadIdxBuf);
+
+      const stride = 44;
+      gl.enableVertexAttribArray(res.quadPosLoc);
+      gl.vertexAttribPointer(res.quadPosLoc, 2, gl.FLOAT, false, stride, 0);
+      gl.enableVertexAttribArray(res.quadUvLoc);
+      gl.vertexAttribPointer(res.quadUvLoc, 2, gl.FLOAT, false, stride, 8);
+      gl.enableVertexAttribArray(res.quadColLoc);
+      gl.vertexAttribPointer(res.quadColLoc, 4, gl.FLOAT, false, stride, 16);
+      gl.enableVertexAttribArray(res.quadMetaLoc);
+      gl.vertexAttribPointer(res.quadMetaLoc, 3, gl.FLOAT, false, stride, 32);
+
+      gl.drawElements(gl.TRIANGLES, res.quadCount * 6, gl.UNSIGNED_SHORT, 0);
+    }
+  }
+
+  /* -- Lightweight Canvas 2D Fallback & Dedicated PiP Renderer -- */
+  _renderPipCanvas(ctx, w, h) {
+    // PiP canvas is opaque small 360x224, so draw a simple dark fill first
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = this.litBlend > 0.35 ? '#0a0f1f' : '#060a17';
+    ctx.fillRect(0, 0, w, h);
+    this._render2dFallback(ctx, w, h, false);
+  }
+
+  _render2dFallback(ctx, w, h, transparentClear) {
+    this._init2dSprites();
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const isSmall = w < 480;
+    const scale = isSmall ? clamp(w / 620, 0.48, 0.85) : 1;
+
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    if (transparentClear) {
+      ctx.clearRect(0, 0, w, h);
+    }
+
+    // Filaments
+    if (this.showFilaments && !isSmall && this.stars.length > 1) {
+      const maxDist = clamp(Math.min(w, h) * 0.16, 90, 170);
+      const maxDistSq = maxDist * maxDist;
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      let count = 0;
+      for (let i = 0; i < this.stars.length; i += 1) {
+        const a = this.stars[i];
+        if (a.dissolving || a.age < 0.7 || a.edgeFade < 0.08) continue;
+        const ax = a.nx * w;
+        const ay = a.ny * h;
+        let links = 0;
+        for (let j = i + 1; j < this.stars.length && links < 2; j += 1) {
+          const b = this.stars[j];
+          if (b.dissolving || b.layer !== a.layer || b.age < 0.7 || b.edgeFade < 0.08) continue;
+          const bx = b.nx * w;
+          const by = b.ny * h;
+          const dx = ax - bx;
+          const dy = ay - by;
+          if (dx * dx + dy * dy < maxDistSq) {
+            ctx.moveTo(ax, ay);
+            ctx.lineTo(bx, by);
+            count += 1;
+            links += 1;
+          }
+        }
+      }
+      if (count > 0) {
+        ctx.strokeStyle = 'rgba(196, 218, 252, 0.085)';
+        ctx.stroke();
+      }
+    }
+
+    // Ripples & slew waves
     for (let i = 0; i < this.ripples.length; i += 1) {
       const rp = this.ripples[i];
       const prog = clamp(rp.radius / Math.max(1, rp.maxRadius), 0, 1);
@@ -2652,140 +3655,77 @@ class StarfieldRenderer {
       ctx.stroke();
     }
 
-    // 7. Background Data-Source Spectral Star Orbs (Additive Blending)
+    // Stars
     ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < this.stars.length; i += 1) {
       const s = this.stars[i];
-      const fadeIn = clamp(s.age / 1.1, 0, 1);
-      const fadeOut = s.dissolving ? clamp(1 - s.dissolveAge / 0.75, 0, 1) : 1;
-      const kindleBoost = s.age < 1.6 ? 1 + (1 - s.age / 1.6) * 0.5 : 1;
-      const twinkle = 0.84 + 0.16 * Math.sin(this.time * s.twinkleSpeed + s.twinklePhase);
-      const alpha = fadeIn * fadeOut * twinkle * (0.56 + s.layer * 0.15);
+      const fadeIn = smoothstep(0, 1.2, s.age);
+      const fadeOut = s.dissolving ? clamp(1 - s.dissolveAge / 0.9, 0, 1) : 1;
+      const twinkle = 0.86 + 0.14 * Math.sin(this.time * s.twinkleSpeed + s.twinklePhase);
+      const alpha = fadeIn * fadeOut * s.edgeFade * twinkle * (0.62 + s.layer * 0.14);
       if (alpha <= 0.01) continue;
-
-      const sprite = this._getStarSprite(s.rgb);
-      const drawSize = safeRadius(s.size * 2.05 * kindleBoost * scale);
-      const x = s.nx * w;
-      const y = s.ny * h;
+      const sprite = this._getStarSprite2d(s.rgb);
+      const drawSize = safeRadius(s.size * 1.9 * scale);
       ctx.globalAlpha = clamp(alpha, 0, 1);
-      ctx.drawImage(sprite, x - drawSize * 0.5, y - drawSize * 0.5, drawSize, drawSize);
+      ctx.drawImage(sprite, s.nx * w - drawSize * 0.5, s.ny * h - drawSize * 0.5, drawSize, drawSize);
     }
-    ctx.globalAlpha = 1;
 
-    // 8. Live Quiet Sky Companion Stars (Pre-Cached Sprites + Signature Ring)
-    this._renderCompanionStars(ctx, w, h, scale);
-
-    // 9. Central Anchor Star (Pre-Cached Celestial Pearl + Twin Airy Rings)
-    this._renderAnchorStar(ctx, cx, cy, scale);
-
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
-  }
-
-  _renderCompanionStars(ctx, w, h, scale) {
-    if (this.companions.size === 0) return;
-
+    // Companions
     for (const comp of this.companions.values()) {
       const a = clamp(comp.alpha, 0, 1);
       if (a <= 0.01) continue;
-
       const pos = this._companionCoords(comp, w, h);
       const breath = 0.5 + 0.5 * Math.sin(this.time * 0.85 + comp.phase);
       const lb = comp.litBlend;
+      const diam = safeRadius((26 + lb * 26 + breath * 4) * scale);
+      ctx.globalAlpha = clamp(a, 0, 1);
+      ctx.drawImage(lb > 0.5 ? this.sprites2d.compLit : this.sprites2d.compRest, pos.x - diam * 0.5, pos.y - diam * 0.5, diam, diam);
 
-      // Cross-blend pre-cached resting & lit sprites (zero createRadialGradient!)
-      const glowDiam = safeRadius((26 + lb * 28 + breath * (3 + lb * 4)) * scale);
-      const halfG = glowDiam * 0.5;
-      if (lb < 0.99) {
-        ctx.globalAlpha = clamp(a * (1 - lb), 0, 1);
-        ctx.drawImage(this.sprites.compRest, pos.x - halfG, pos.y - halfG, glowDiam, glowDiam);
-      }
-      if (lb > 0.01) {
-        ctx.globalAlpha = clamp(a * lb, 0, 1);
-        ctx.drawImage(this.sprites.compLit, pos.x - halfG, pos.y - halfG, glowDiam, glowDiam);
-      }
-
-      // Signature concentric ring
-      const ringR = safeRadius((9.5 + lb * 4.2 + breath * 1.1) * scale);
-      ctx.globalAlpha = clamp(a * (0.18 + lb * 0.36 + breath * 0.04), 0, 1);
-      ctx.lineWidth = lb > 0.3 ? 1.05 : 0.8;
-      ctx.strokeStyle = lb > 0.4 ? '#ffd6ae' : '#ced8f8';
+      const ringR = safeRadius((10 + lb * 4.2 + breath) * scale);
+      ctx.globalAlpha = clamp(a * (0.22 + lb * 0.38), 0, 1);
+      ctx.lineWidth = 1.0;
+      ctx.strokeStyle = lb > 0.4 ? '#f2be9b' : '#c8d6ee';
       ctx.beginPath();
       ctx.arc(pos.x, pos.y, ringR, 0, Math.PI * 2);
       ctx.stroke();
-
-      // Tiny orbiting stardust mote when companion's star is lit
-      if (lb > 0.12) {
-        const mAng = this.time * 0.28 * comp.orbitDir + comp.phase;
-        const mx = pos.x + Math.cos(mAng) * ringR;
-        const my = pos.y + Math.sin(mAng) * ringR;
-        const mSz = 9 * scale;
-        ctx.globalAlpha = clamp(a * lb * 0.92, 0, 1);
-        ctx.drawImage(this.sprites.moteWarm, mx - mSz * 0.5, my - mSz * 0.5, mSz, mSz);
-      }
-    }
-    ctx.globalAlpha = 1;
-  }
-
-  _renderAnchorStar(ctx, cx, cy, scale) {
-    const breath = 0.5 + 0.5 * Math.sin((this.time * Math.PI * 2) / 7.0);
-    const b = this.litBlend;
-
-    // 1. Pre-cached Celestial Pearl glow (cross-fade cool & warm sprites — zero gradients!)
-    const diam = safeRadius(((124 + b * 130) + breath * (16 + b * 24)) * scale);
-    const half = diam * 0.5;
-    if (b < 0.99) {
-      ctx.globalAlpha = clamp(1 - b, 0, 1);
-      ctx.drawImage(this.sprites.anchorCool, cx - half, cy - half, diam, diam);
-    }
-    if (b > 0.01) {
-      ctx.globalAlpha = clamp(b, 0, 1);
-      ctx.drawImage(this.sprites.anchorWarm, cx - half, cy - half, diam, diam);
     }
 
-    // 2. Two Whisper-Thin Concentric Airy Interference Rings
-    const ring1R = safeRadius((26 + b * 14 + breath * 2.2) * scale);
-    const ring2R = safeRadius((44 + b * 22 + breath * 3.4) * scale);
+    // Anchor Star
+    const breath = 0.5 + 0.5 * Math.sin((this.time * Math.PI * 2) / 7.2);
+    const lb = this.litBlend;
+    const diam = safeRadius((116 + lb * 116 + breath * (14 + lb * 18)) * scale);
+    if (lb < 0.99) {
+      ctx.globalAlpha = clamp(1 - lb, 0, 1);
+      ctx.drawImage(this.sprites2d.anchorCool, cx - diam * 0.5, cy - diam * 0.5, diam, diam);
+    }
+    if (lb > 0.01) {
+      ctx.globalAlpha = clamp(lb, 0, 1);
+      ctx.drawImage(this.sprites2d.anchorWarm, cx - diam * 0.5, cy - diam * 0.5, diam, diam);
+    }
 
+    const ring1R = safeRadius((26 + lb * 14 + breath * 2.1) * scale);
+    const ring2R = safeRadius((44 + lb * 22 + breath * 3.2) * scale);
     ctx.lineWidth = 1.05;
-    ctx.strokeStyle = b > 0.45 ? '#fae0af' : '#ccd9fb';
-    ctx.globalAlpha = clamp(0.13 + b * 0.23 + breath * 0.04, 0, 1);
+    ctx.strokeStyle = lb > 0.45 ? '#f5daa8' : '#ccd9fb';
+    ctx.globalAlpha = clamp(0.16 + lb * 0.25, 0, 1);
     ctx.beginPath();
     ctx.arc(cx, cy, ring1R, 0, Math.PI * 2);
     ctx.stroke();
 
     ctx.lineWidth = 0.85;
-    ctx.strokeStyle = b > 0.45 ? '#d9e3ff' : '#bfd2fc';
-    ctx.globalAlpha = clamp(0.07 + b * 0.13 + breath * 0.03, 0, 1);
+    ctx.strokeStyle = '#c8daf8';
+    ctx.globalAlpha = clamp(0.08 + lb * 0.14, 0, 1);
     ctx.beginPath();
     ctx.arc(cx, cy, ring2R, 0, Math.PI * 2);
     ctx.stroke();
 
-    // 3. Four Slowly Orbiting Stardust Motes (pre-cached 16x16 sprite)
-    const moteSprite = b > 0.45 ? this.sprites.moteWarm : this.sprites.moteCool;
-    const motes = [
-      { r: ring1R, speed: 0.16, offset: 0.4,  sz: 12 * scale, alpha: 0.35 + b * 0.55 },
-      { r: ring1R, speed: 0.16, offset: 3.54, sz: 9.5 * scale, alpha: 0.25 + b * 0.45 },
-      { r: ring2R, speed: -0.10, offset: 1.2, sz: 11 * scale, alpha: 0.22 + b * 0.48 },
-      { r: ring2R, speed: -0.10, offset: 4.35, sz: 9 * scale, alpha: 0.18 + b * 0.38 }
-    ];
-    for (let i = 0; i < motes.length; i += 1) {
-      const m = motes[i];
-      const ang = this.time * m.speed + m.offset;
-      const mx = cx + Math.cos(ang) * m.r;
-      const my = cy + Math.sin(ang) * m.r;
-      ctx.globalAlpha = clamp(m.alpha, 0, 1);
-      ctx.drawImage(moteSprite, mx - m.sz * 0.5, my - m.sz * 0.5, m.sz, m.sz);
-    }
     ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
   }
 }
 
 /* --------------------------------------------------------------------------
    7. LOW-CPU DUAL-ENGINE PICTURE-IN-PICTURE MANAGER
-      - Document PiP renders at crisp 1x 360x240 directly (no 4K copy)
-      - Video PiP captures a tiny 360x224 offscreen canvas at 12–15 FPS
-        instead of encoding the full-screen canvas at 30 FPS (>90% less CPU)
    -------------------------------------------------------------------------- */
 
 class PiPManager {
@@ -2848,23 +3788,22 @@ class PiPManager {
     style.textContent = `
       html, body {
         margin: 0; padding: 0; width: 100%; height: 100%;
-        overflow: hidden; background: #050814;
+        overflow: hidden; background: #040711;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        color: #edf2ff; user-select: none; cursor: pointer;
+        color: #edf3ff; user-select: none; cursor: pointer;
       }
       canvas { width: 100%; height: 100%; display: block; }
       .pip-badge {
         position: fixed; left: 10px; bottom: 10px;
         padding: 4px 10px; border-radius: 999px;
-        background: rgba(8, 12, 28, 0.86);
-        border: 1px solid rgba(196, 214, 255, 0.18);
-        font-size: 11px; color: rgba(237, 242, 255, 0.88);
+        background: rgba(8, 13, 26, 0.88);
+        border: 1px solid rgba(196, 216, 248, 0.18);
+        font-size: 11px; color: rgba(237, 243, 255, 0.88);
         pointer-events: none;
       }
     `;
     doc.head.appendChild(style);
 
-    // Compact 360x240 buffer (72% fewer pixels than 680x480)
     const mirror = doc.createElement('canvas');
     mirror.width = 360;
     mirror.height = 240;
@@ -2896,7 +3835,6 @@ class PiPManager {
   }
 
   async _openVideoPiP() {
-    // Tiny dedicated offscreen canvas for Video PiP cuts video encoding CPU & RAM by >90%
     const vc = document.createElement('canvas');
     vc.width = 360;
     vc.height = 224;
@@ -2905,8 +3843,7 @@ class PiPManager {
     this.active = true;
     this.renderer.setPipTarget(vc, true);
 
-    const fps = this.renderer.profile ? this.renderer.profile.pipFps : 12;
-    this.stream = vc.captureStream(fps);
+    this.stream = vc.captureStream(15);
     this.videoEl.srcObject = this.stream;
     await this.videoEl.play();
     await this.videoEl.requestPictureInPicture();
@@ -3085,7 +4022,6 @@ class AnalyticsView {
     else if (this.view === 'weekly') this._renderWeekly();
     else if (this.view === 'monthly') this._renderMonthly();
     else this._renderYearly();
-
     this._renderGlobalInsights();
   }
 
@@ -3255,7 +4191,7 @@ class AnalyticsView {
       const k = dateKey(cur);
       const ms = m.byDay.get(k) || 0;
       const intensity = ms > 0 ? clamp(0.12 + (ms / maxScale) * 0.42, 0.12, 0.56) : 0;
-      const bgStyle = ms > 0 ? `background:rgba(245,211,147,${intensity.toFixed(2)});` : '';
+      const bgStyle = ms > 0 ? `background:rgba(243,209,146,${intensity.toFixed(2)});` : '';
       cells.push(`
         <div class="cal-cell ${k === todayK ? 'today' : ''}" data-jump-day="${k}" style="${bgStyle}" title="${k} — ${formatDuration(ms)}">
           <span class="cal-day-num">${day}</span>
@@ -3352,10 +4288,10 @@ class AnalyticsView {
       safety += 1;
       const k = dateKey(cursor);
       const ms = m.byDay.get(k) || 0;
-      let bg = 'rgba(196,214,255,0.06)';
+      let bg = 'rgba(196,216,248,0.06)';
       if (ms > 0) {
         const alpha = clamp(0.22 + (ms / maxDayMs) * 0.72, 0.22, 0.95);
-        bg = `rgba(245,211,147,${alpha.toFixed(2)})`;
+        bg = `rgba(243,209,146,${alpha.toFixed(2)})`;
       }
       hmCells.push(`<div class="hm-cell" data-jump-day="${k}" style="background:${bg}" title="${k} · ${formatDuration(ms)}"></div>`);
       cursor.setDate(cursor.getDate() + 1);
@@ -3416,7 +4352,7 @@ class AnalyticsView {
 }
 
 /* --------------------------------------------------------------------------
-   9. APPLICATION BOOTSTRAP, UI WIRING & PWA INSTALLABILITY
+   9. APPLICATION BOOTSTRAP, UI WIRING & BULLETPROOF PWA INSTALLABILITY
    -------------------------------------------------------------------------- */
 
 function initApp() {
@@ -3435,8 +4371,14 @@ function initApp() {
   const store = new SessionStore();
   const sound = new SoundscapeEngine(settings);
 
+  const staticCanvas = document.getElementById('sky-static');
   const canvas = document.getElementById('sky-canvas');
   const pipVideo = document.getElementById('pip-video');
+
+  const starWhisper = document.getElementById('star-whisper');
+  const whisperDot = document.getElementById('whisper-dot');
+  const whisperPrimary = document.getElementById('whisper-primary');
+  const whisperMeta = document.getElementById('whisper-meta');
 
   const sourcePill = document.getElementById('source-pill');
   const sourceDot = document.getElementById('source-dot');
@@ -3449,15 +4391,20 @@ function initApp() {
   const customUrlInput = document.getElementById('custom-url-input');
   const customKeyInput = document.getElementById('custom-key-input');
 
+  // Redesigned Shared Sky elements
   const optCompanions = document.getElementById('opt-companions');
   const companionStatusDot = document.getElementById('companion-status-dot');
+  const companionStatusShort = document.getElementById('companion-status-short');
   const companionStatusText = document.getElementById('companion-status-text');
+  const companionRelayMeta = document.getElementById('companion-relay-meta');
   const companionControls = document.getElementById('companion-controls');
+  const peerModeTabs = document.getElementById('peer-mode-tabs');
+  const paneRoomGlobal = document.getElementById('pane-room-global');
+  const paneRoomPrivate = document.getElementById('pane-room-private');
   const peerRoomInput = document.getElementById('peer-room-input');
   const peerBrokerSelect = document.getElementById('peer-broker-select');
   const customBrokerWrap = document.getElementById('custom-broker-wrap');
   const peerCustomBrokerInput = document.getElementById('peer-custom-broker');
-  const optPerfMode = document.getElementById('opt-perf-mode');
 
   const btnAnchor = document.getElementById('btn-anchor');
   const anchorLabel = document.getElementById('anchor-label');
@@ -3480,14 +4427,26 @@ function initApp() {
   let idleTimer = null;
   let toastTimer = null;
   let resizeTimer = null;
+  let whisperHideTimer = null;
   let lastStatusLabel = 'Tuning';
-  let deferredInstallPrompt = null;
+  let activeRoomMode = settings.peerRoom ? 'private' : 'global';
 
   function showToast(msg) {
     toastEl.textContent = msg;
     toastEl.classList.remove('hidden');
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 2800);
+  }
+
+  function copyText(text, okMsg) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(
+        () => showToast(okMsg),
+        () => showToast(text)
+      );
+    } else {
+      showToast(text);
+    }
   }
 
   async function requestWakeLock() {
@@ -3512,26 +4471,29 @@ function initApp() {
         if (isLit && settingsDrawer.classList.contains('hidden') && logModal.classList.contains('hidden')) {
           document.body.classList.add('ui-idle');
         }
-      }, 4500);
+      }, 4800);
     }
   }
 
-  const renderer = new StarfieldRenderer(canvas, {
+  const renderer = new StarfieldRenderer(staticCanvas, canvas, {
     showFilaments: settings.showFilaments,
-    perfMode: settings.perfMode
+    showMeridian: settings.showMeridian,
+    calmMotion: settings.calmMotion
   });
 
   const analytics = new AnalyticsView(store, showToast);
 
   const peers = new PeerPresenceClient({
     onStatus: (st) => {
-      companionStatusText.textContent = st.text;
+      companionStatusShort.textContent = st.shortText;
+      companionStatusText.textContent = st.detailText;
+      companionRelayMeta.textContent = st.relayMeta;
       companionStatusDot.classList.toggle('online', st.state === 'online');
       companionStatusDot.classList.toggle('paused', st.state !== 'online');
     },
     onPeerUpdate: (peerId, lit, isNew) => {
       renderer.upsertCompanion(peerId, lit);
-      if (isNew && lit) sound.playStellarChime();
+      if (isNew && lit) sound.playStellarChime(0.5, true);
     },
     onPeerRemove: (peerId) => {
       renderer.removeCompanion(peerId);
@@ -3562,11 +4524,11 @@ function initApp() {
       pipManager.syncStatus();
     },
     onStarEvent: (ev) => {
-      renderer.spawnPresenceStar(ev.rgb);
-      sound.playStellarChime();
+      const star = renderer.spawnPresenceStar(ev);
+      sound.playStellarChime(star ? star.nx : 0.5, false);
     },
     onExactCount: (count, meta) => {
-      renderer.syncExactCount(count, meta.rgb);
+      renderer.syncExactCount(count, meta);
     },
     onMurmur: (text) => {
       if (!settings.showMurmur || !text) return;
@@ -3599,8 +4561,10 @@ function initApp() {
 
   function toggleLit() {
     isLit = !isLit;
+    document.body.classList.toggle('star-lit', isLit);
     renderer.setLit(isLit);
     peers.setLit(isLit);
+    sound.playAnchorCue(isLit);
     btnAnchor.classList.toggle('lit', isLit);
     btnAnchor.setAttribute('aria-pressed', String(isLit));
     anchorLabel.textContent = isLit ? 'Rest Your Star' : 'Light Your Star';
@@ -3644,19 +4608,75 @@ function initApp() {
     }
   }, 20000);
 
-  /* -- Performance Profile Selector -- */
-  optPerfMode.value = settings.perfMode;
-  optPerfMode.addEventListener('change', () => {
-    settings.perfMode = optPerfMode.value;
-    saveSettings(settings);
-    renderer.setProfile(settings.perfMode);
-    showToast(`Performance profile: ${settings.perfMode}`);
-  });
+  /* -- Interactive Human Star Whisper (Hover / Tap Inspection) -- */
+  function hideStarWhisper() {
+    renderer.setHoveredTarget(null);
+    starWhisper.classList.add('hidden');
+    if (whisperHideTimer) {
+      clearTimeout(whisperHideTimer);
+      whisperHideTimer = null;
+    }
+  }
 
-  /* -- Companion Sky Controls -- */
+  function showStarWhisper(hit, autoHideMs) {
+    if (!hit) {
+      hideStarWhisper();
+      return;
+    }
+    renderer.setHoveredTarget(hit);
+    let color = '#dce8ff';
+    let primary = '';
+    let meta = '';
+
+    if (hit.type === 'anchor') {
+      color = isLit ? '#f3d192' : '#dce8ff';
+      primary = isLit ? 'Your Star · Lit' : 'Your Star · Resting';
+      const elapsed = isLit ? formatDuration(store.getCurrentElapsedMs()) : 'Click or press Space to light';
+      meta = isLit ? `Focusing for ${elapsed}` : elapsed;
+    } else if (hit.type === 'companion') {
+      const lit = hit.comp.lit;
+      color = lit ? '#f2be9b' : '#c8d6ee';
+      primary = lit ? 'Quiet Companion · Focusing now' : 'Quiet Companion · Resting';
+      meta = `${peers.getRoomDisplayName()} · ${formatAgo((Date.now() - hit.comp.joinedAt) / 1000)}`;
+    } else if (hit.type === 'star') {
+      const s = hit.star;
+      color = s.color || '#dce8ff';
+      primary = s.primary;
+      meta = `${s.meta} · ${formatAgo(s.age)}`;
+    }
+
+    whisperDot.style.backgroundColor = color;
+    whisperDot.style.color = color;
+    whisperPrimary.textContent = primary;
+    whisperMeta.textContent = meta;
+
+    const padX = 160;
+    const clampedX = clamp(hit.x, padX, Math.max(padX, window.innerWidth - padX));
+    const preferAbove = hit.y > 110;
+    const clampedY = preferAbove ? (hit.y - 24) : (hit.y + 62);
+    starWhisper.style.left = `${Math.round(clampedX)}px`;
+    starWhisper.style.top = `${Math.round(clampedY)}px`;
+    starWhisper.classList.remove('hidden');
+
+    if (whisperHideTimer) clearTimeout(whisperHideTimer);
+    if (autoHideMs) {
+      whisperHideTimer = setTimeout(hideStarWhisper, autoHideMs);
+    }
+  }
+
+  /* -- Redesigned Shared Sky / Companion Controls -- */
   function syncCompanionControlsUI() {
     optCompanions.checked = !!settings.companionsEnabled;
     companionControls.classList.toggle('hidden', !settings.companionsEnabled);
+
+    peerModeTabs.querySelectorAll('.seg-btn').forEach((btn) => {
+      const active = btn.dataset.roomMode === activeRoomMode;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+    paneRoomGlobal.classList.toggle('hidden', activeRoomMode !== 'global');
+    paneRoomPrivate.classList.toggle('hidden', activeRoomMode !== 'private');
+
     peerRoomInput.value = settings.peerRoom || '';
     peerBrokerSelect.value = settings.peerBroker || 'auto';
     peerCustomBrokerInput.value = settings.peerCustomBroker || '';
@@ -3679,33 +4699,55 @@ function initApp() {
     applyCompanionConfig();
   });
 
-  document.getElementById('btn-apply-room').addEventListener('click', () => {
-    settings.peerRoom = peerRoomInput.value.trim().slice(0, 48);
-    applyCompanionConfig();
-    showToast(settings.peerRoom ? `Joined sky room "${settings.peerRoom}"` : 'Joined Global Sky');
+  peerModeTabs.addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    const mode = btn.dataset.roomMode;
+    if (mode === activeRoomMode) return;
+    activeRoomMode = mode;
+    if (mode === 'global' && settings.peerRoom) {
+      settings.peerRoom = '';
+      applyCompanionConfig();
+      showToast('Returned to Global Sky');
+    } else {
+      syncCompanionControlsUI();
+      if (mode === 'private') {
+        setTimeout(() => peerRoomInput.focus(), 40);
+      }
+    }
   });
 
+  function joinPrivateRoom() {
+    const val = peerRoomInput.value.trim().slice(0, 48);
+    if (!val) {
+      showToast('Enter a room name to create or join a private sky.');
+      peerRoomInput.focus();
+      return;
+    }
+    settings.peerRoom = val;
+    activeRoomMode = 'private';
+    applyCompanionConfig();
+    showToast(`Joined private room "${val}"`);
+  }
+
+  document.getElementById('btn-apply-room').addEventListener('click', joinPrivateRoom);
   peerRoomInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      settings.peerRoom = peerRoomInput.value.trim().slice(0, 48);
-      applyCompanionConfig();
-      showToast(settings.peerRoom ? `Joined sky room "${settings.peerRoom}"` : 'Joined Global Sky');
+      joinPrivateRoom();
     }
   });
 
+  document.getElementById('btn-copy-global').addEventListener('click', () => {
+    const base = `${window.location.origin}${window.location.pathname}`;
+    copyText(base, 'Observatory link copied');
+  });
+
   document.getElementById('btn-copy-room').addEventListener('click', () => {
-    const room = peerRoomInput.value.trim().slice(0, 48);
+    const room = (peerRoomInput.value.trim() || settings.peerRoom || '').slice(0, 48);
     const base = `${window.location.origin}${window.location.pathname}`;
     const url = room ? `${base}?sky=${encodeURIComponent(room)}` : base;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(url).then(
-        () => showToast(room ? 'Private sky link copied' : 'Quiet Sky link copied'),
-        () => showToast(url)
-      );
-    } else {
-      showToast(url);
-    }
+    copyText(url, room ? `Invite link for "${room}" copied` : 'Observatory link copied');
   });
 
   peerBrokerSelect.addEventListener('change', () => {
@@ -3721,7 +4763,7 @@ function initApp() {
   document.getElementById('btn-apply-broker').addEventListener('click', () => {
     settings.peerCustomBroker = peerCustomBrokerInput.value.trim();
     applyCompanionConfig();
-    showToast('Connecting to custom WebSocket broker');
+    showToast('Connecting to custom WebSocket relay');
   });
 
   /* -- Source Picker Rendering -- */
@@ -3853,12 +4895,16 @@ function initApp() {
     });
   });
 
-  /* -- Sky & Visual Toggles -- */
+  /* -- Sky & Presence Toggles -- */
   const optFilaments = document.getElementById('opt-filaments');
+  const optMeridian = document.getElementById('opt-meridian');
+  const optCalmMotion = document.getElementById('opt-calm-motion');
   const optMurmur = document.getElementById('opt-murmur');
   const optElapsed = document.getElementById('opt-elapsed');
 
   optFilaments.checked = !!settings.showFilaments;
+  optMeridian.checked = !!settings.showMeridian;
+  optCalmMotion.checked = !!settings.calmMotion;
   optMurmur.checked = !!settings.showMurmur;
   optElapsed.checked = !!settings.showElapsed;
   murmurLine.classList.toggle('hidden', !settings.showMurmur);
@@ -3866,6 +4912,18 @@ function initApp() {
   optFilaments.addEventListener('change', () => {
     settings.showFilaments = optFilaments.checked;
     renderer.setShowFilaments(settings.showFilaments);
+    saveSettings(settings);
+  });
+
+  optMeridian.addEventListener('change', () => {
+    settings.showMeridian = optMeridian.checked;
+    renderer.setShowMeridian(settings.showMeridian);
+    saveSettings(settings);
+  });
+
+  optCalmMotion.addEventListener('change', () => {
+    settings.calmMotion = optCalmMotion.checked;
+    renderer.setCalmMotion(settings.calmMotion);
     saveSettings(settings);
   });
 
@@ -3882,10 +4940,11 @@ function initApp() {
     updateElapsedIndicator();
   });
 
-  /* -- Drawer & Modal Open/Close (pauses main canvas while full-screen Log modal is open) -- */
+  /* -- Drawer & Modal Open/Close -- */
   function openSettings() {
     closeSourcePopover();
     closeLog();
+    hideStarWhisper();
     settingsBackdrop.classList.remove('hidden');
     settingsDrawer.classList.remove('hidden');
     document.body.classList.remove('ui-idle');
@@ -3900,6 +4959,7 @@ function initApp() {
   function openLog() {
     closeSourcePopover();
     closeSettings();
+    hideStarWhisper();
     analytics.render();
     logBackdrop.classList.remove('hidden');
     logModal.classList.remove('hidden');
@@ -3923,22 +4983,46 @@ function initApp() {
   document.getElementById('btn-close-log').addEventListener('click', closeLog);
   logBackdrop.addEventListener('click', closeLog);
 
+  // Interactive Sky: click anchor to toggle, click a star to inspect, click sky for gentle ripple
   canvas.addEventListener('click', (e) => {
     closeSourcePopover();
-    if (renderer.isPointOnAnchor(e.clientX, e.clientY)) {
+    const hit = renderer.hitTest(e.clientX, e.clientY);
+    if (hit && hit.type === 'anchor') {
+      hideStarWhisper();
       toggleLit();
+      return;
     }
+    if (hit) {
+      showStarWhisper(hit, 4200);
+      return;
+    }
+    hideStarWhisper();
+    renderer.triggerSkyRipple(e.clientX, e.clientY);
+    sound.playSkyRipple(e.clientX / Math.max(1, window.innerWidth));
   });
 
-  let lastCursorCheck = 0;
+  let lastHoverCheck = 0;
   canvas.addEventListener('mousemove', (e) => {
     resetIdleFade();
     const now = performance.now();
-    if (now - lastCursorCheck > 80) {
-      lastCursorCheck = now;
-      canvas.style.cursor = renderer.isPointOnAnchor(e.clientX, e.clientY) ? 'pointer' : 'default';
+    if (now - lastHoverCheck < 55) return;
+    lastHoverCheck = now;
+
+    if (!settingsDrawer.classList.contains('hidden') || !logModal.classList.contains('hidden')) {
+      hideStarWhisper();
+      return;
+    }
+
+    const hit = renderer.hitTest(e.clientX, e.clientY);
+    canvas.style.cursor = hit ? 'pointer' : 'default';
+    if (hit) {
+      showStarWhisper(hit, 0);
+    } else {
+      hideStarWhisper();
     }
   }, { passive: true });
+
+  canvas.addEventListener('mouseleave', hideStarWhisper);
 
   window.addEventListener('touchstart', resetIdleFade, { passive: true });
   window.addEventListener('resize', () => {
@@ -3968,6 +5052,7 @@ function initApp() {
       closeSourcePopover();
       closeSettings();
       closeLog();
+      hideStarWhisper();
       return;
     }
 
@@ -3988,79 +5073,138 @@ function initApp() {
     }
   });
 
-  /* -- Proper PWA Registration & Platform-Aware Installability -- */
+  /* -- Bulletproof PWA Registration & Install UI -- */
   const btnInstallHud = document.getElementById('btn-install-hud');
   const btnInstallDrawer = document.getElementById('btn-install-drawer');
+  const btnCopyServeCmd = document.getElementById('btn-copy-serve-cmd');
   const pwaStatusText = document.getElementById('pwa-status-text');
+  const pwaBadge = document.getElementById('pwa-badge');
   const pwaHintText = document.getElementById('pwa-hint-text');
 
   const ua = navigator.userAgent || '';
   const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const isSafari = /^((?!chrome|android|edg).)*safari/i.test(ua);
-  const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-  const isSecureHost = window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches
+    || window.matchMedia('(display-mode: window-controls-overlay)').matches
+    || window.navigator.standalone === true;
+  const isSecureHost = Boolean(window.isSecureContext)
+    || window.location.protocol === 'https:'
+    || window.location.hostname === 'localhost'
+    || window.location.hostname === '127.0.0.1'
+    || window.location.hostname === '[::1]';
 
-  if (isStandalone) {
-    pwaStatusText.textContent = 'Installed and running in standalone Quiet Sky mode.';
-  } else if (!isSecureHost) {
-    pwaStatusText.textContent = 'Local file mode — install requires HTTPS or http://localhost.';
-    pwaHintText.textContent = 'Run "python3 -m http.server 8080" in this folder and open http://localhost:8080, or host on GitHub Pages / Cloudflare Pages.';
-    pwaHintText.classList.remove('hidden');
-  } else if (isIOS) {
-    pwaStatusText.textContent = 'Installable on iOS / iPadOS.';
-    pwaHintText.textContent = 'Tap the Share button in Safari/Chrome, then choose "Add to Home Screen".';
-    pwaHintText.classList.remove('hidden');
-  } else if (isSafari) {
-    pwaStatusText.textContent = 'Installable on macOS Safari.';
-    pwaHintText.textContent = 'Choose File → "Add to Dock…" in Safari to launch Quiet Sky as a standalone window.';
-    pwaHintText.classList.remove('hidden');
-  } else {
-    pwaStatusText.textContent = 'PWA manifest & offline cache active.';
-    pwaHintText.textContent = 'Use the Install icon in the browser address bar or the button below once available.';
+  let installDismissed = false;
+
+  function refreshPwaUI() {
+    const pwaState = window.__qsPwa || {};
+    const hasPrompt = Boolean(pwaState.promptEvent);
+    const installed = isStandalone || Boolean(pwaState.installed);
+
+    btnInstallHud.classList.toggle('hidden', !hasPrompt || installed);
+    btnInstallDrawer.classList.toggle('hidden', !hasPrompt || installed);
+    btnCopyServeCmd.classList.add('hidden');
+    pwaBadge.classList.add('hidden');
+
+    if (installed) {
+      pwaStatusText.textContent = 'Running as an installed Quiet Sky app.';
+      pwaBadge.textContent = 'Installed';
+      pwaBadge.classList.remove('hidden');
+      pwaHintText.classList.add('hidden');
+      return;
+    }
+
+    if (!isSecureHost) {
+      pwaStatusText.textContent = 'Serve over localhost or HTTPS to install.';
+      pwaHintText.textContent = 'Browsers disable PWA installation on file:// URLs. Run "python3 -m http.server 8080" in this folder and open http://localhost:8080.';
+      pwaHintText.classList.remove('hidden');
+      btnCopyServeCmd.classList.remove('hidden');
+      return;
+    }
+
+    if (hasPrompt) {
+      pwaStatusText.textContent = 'Ready to install Quiet Sky.';
+      pwaBadge.textContent = 'Ready';
+      pwaBadge.classList.remove('hidden');
+      pwaHintText.textContent = 'Installs offline with its own standalone observatory window.';
+      pwaHintText.classList.remove('hidden');
+      return;
+    }
+
+    if (isIOS) {
+      pwaStatusText.textContent = 'Installable on iOS / iPadOS.';
+      pwaHintText.textContent = 'Tap the Share button in Safari, then choose "Add to Home Screen".';
+      pwaHintText.classList.remove('hidden');
+      return;
+    }
+
+    if (isSafari) {
+      pwaStatusText.textContent = 'Installable on macOS Safari.';
+      pwaHintText.textContent = 'Choose File → "Add to Dock…" in Safari to launch Quiet Sky in its own window.';
+      pwaHintText.classList.remove('hidden');
+      return;
+    }
+
+    if (installDismissed) {
+      pwaStatusText.textContent = 'Install prompt dismissed.';
+      pwaHintText.textContent = 'You can still install anytime using the Install icon in your browser address bar or Menu → Install Quiet Sky.';
+      pwaHintText.classList.remove('hidden');
+      return;
+    }
+
+    pwaStatusText.textContent = 'PWA offline cache & manifest active.';
+    pwaHintText.textContent = 'Click the Install icon in the browser address bar (or Menu → Cast, save, and share → Install page as app).';
     pwaHintText.classList.remove('hidden');
   }
 
-  window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault();
-    deferredInstallPrompt = e;
-    btnInstallHud.classList.remove('hidden');
-    btnInstallDrawer.classList.remove('hidden');
-    pwaStatusText.textContent = 'Ready to install Quiet Sky as a standalone app.';
-    pwaHintText.classList.add('hidden');
-  });
-
   async function triggerInstall() {
-    if (!deferredInstallPrompt) return;
-    deferredInstallPrompt.prompt();
-    const choice = await deferredInstallPrompt.userChoice;
-    deferredInstallPrompt = null;
-    btnInstallHud.classList.add('hidden');
-    btnInstallDrawer.classList.add('hidden');
-    if (choice && choice.outcome === 'accepted') {
-      showToast('Installing Quiet Sky…');
+    const pwaState = window.__qsPwa;
+    if (!pwaState || !pwaState.promptEvent) return;
+    const ev = pwaState.promptEvent;
+    pwaState.promptEvent = null;
+    try {
+      await ev.prompt();
+      const choice = await ev.userChoice;
+      if (choice && choice.outcome === 'accepted') {
+        showToast('Installing Quiet Sky…');
+      } else {
+        installDismissed = true;
+      }
+    } catch (_) {
+      installDismissed = true;
     }
+    refreshPwaUI();
   }
 
   btnInstallHud.addEventListener('click', triggerInstall);
   btnInstallDrawer.addEventListener('click', triggerInstall);
-
-  window.addEventListener('appinstalled', () => {
-    btnInstallHud.classList.add('hidden');
-    btnInstallDrawer.classList.add('hidden');
-    pwaStatusText.textContent = 'Quiet Sky is installed on this device.';
-    pwaHintText.classList.add('hidden');
-    showToast('Quiet Sky installed');
+  btnCopyServeCmd.addEventListener('click', () => {
+    copyText('python3 -m http.server 8080', 'Local server command copied');
   });
 
+  if (window.__qsPwa) {
+    window.__qsPwa.onChange = () => {
+      if (window.__qsPwa.installed) {
+        showToast('Quiet Sky installed');
+      }
+      refreshPwaUI();
+    };
+  }
+
+  // Register Service Worker immediately (no risk of missing window 'load' event)
   if ('serviceWorker' in navigator && isSecureHost) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js', { scope: './' }).catch((err) => {
+    navigator.serviceWorker.register('./sw.js', { scope: './' })
+      .then((reg) => {
+        if (reg && typeof reg.update === 'function') {
+          reg.update().catch(() => {});
+        }
+      })
+      .catch((err) => {
         console.warn('[Quiet Sky SW]', err);
       });
-    });
   }
 
   // Initial state setup
+  refreshPwaUI();
   renderSourceLists();
   syncSliders();
   syncSoundUI(false);
@@ -4079,4 +5223,8 @@ function initApp() {
   }
 }
 
-document.addEventListener('DOMContentLoaded', initApp);
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initApp);
+} else {
+  initApp();
+}

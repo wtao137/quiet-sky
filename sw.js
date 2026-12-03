@@ -1,11 +1,11 @@
-/* Quiet Sky — Progressive Web App Service Worker (v3 Eco) */
-const CACHE_NAME = 'quiet-sky-shell-v3';
+/* Quiet Sky — Progressive Web App Service Worker (v4) */
+const CACHE_NAME = 'quiet-sky-shell-v4';
 const APP_SHELL = [
   './',
   './index.html',
   './styles.css',
   './app.js',
-  './manifest.webmanifest',
+  './manifest.json',
   './icons/icon.svg',
   './icons/favicon-32.png',
   './icons/apple-touch-icon.png',
@@ -17,7 +17,11 @@ const APP_SHELL = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_SHELL))
+      .then((cache) => Promise.all(
+        APP_SHELL.map((asset) =>
+          cache.add(new Request(asset, { cache: 'reload' })).catch(() => {})
+        )
+      ))
       .then(() => self.skipWaiting())
   );
 });
@@ -40,7 +44,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
 
-  // Never intercept cross-origin live APIs, SSE streams, JSONP, or WebSockets
+  // Never intercept cross-origin live APIs, JSONP, or WebSockets
   if (url.origin !== self.location.origin) {
     return;
   }
@@ -56,7 +60,7 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => caches.match('./index.html'))
+        .catch(() => caches.match('./index.html').then((r) => r || caches.match('./')))
     );
     return;
   }

@@ -5,22 +5,55 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Quiet Sky — Nocturnal Focus Observatory</title>
   <meta name="description" content="A serene nocturnal focus observatory illuminated by live global human presence and quiet companions. No timers, no tasks — simply doing." />
-  <meta name="theme-color" content="#070b1a" />
+  <meta name="theme-color" content="#060b18" />
   <meta name="color-scheme" content="dark" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Quiet Sky" />
 
-  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
   <link rel="stylesheet" href="./styles.css" />
+
+  <!-- Capture beforeinstallprompt immediately so it is never missed before deferred scripts run -->
+  <script>
+    window.__qsPwa = { promptEvent: null, installed: false, onChange: null };
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      window.__qsPwa.promptEvent = e;
+      if (typeof window.__qsPwa.onChange === 'function') window.__qsPwa.onChange();
+    });
+    window.addEventListener('appinstalled', function () {
+      window.__qsPwa.promptEvent = null;
+      window.__qsPwa.installed = true;
+      if (typeof window.__qsPwa.onChange === 'function') window.__qsPwa.onChange();
+    });
+  </script>
 </head>
 <body>
-  <!-- Main Nocturnal Starfield Canvas -->
+  <h1 class="sr-only">Quiet Sky — Nocturnal Focus Observatory</h1>
+
+  <!-- Layer 0: Zero-CPU Static Sky Dome & GPU-Composited Warm Lit Horizon -->
+  <div id="sky-backdrop" aria-hidden="true"></div>
+  <div id="sky-hearth" aria-hidden="true"></div>
+
+  <!-- Layer 1: Single-Paint Static Deep-Field Starlight & Subtle Observatory Arcs -->
+  <canvas id="sky-static" aria-hidden="true"></canvas>
+
+  <!-- Layer 2: Low-Power WebGL (or 2D Fallback) Live Human Starfield -->
   <canvas id="sky-canvas" aria-label="Quiet Sky nocturnal starfield"></canvas>
+
+  <!-- On-Demand Celestial Star Whisper (shown only when hovering or tapping a person-star) -->
+  <div class="star-whisper hidden" id="star-whisper" role="status" aria-live="polite">
+    <span class="whisper-dot" id="whisper-dot"></span>
+    <span class="whisper-body">
+      <span class="whisper-primary" id="whisper-primary"></span>
+      <span class="whisper-meta" id="whisper-meta"></span>
+    </span>
+  </div>
 
   <!-- Hidden video stream carrier for Canvas-to-Video PiP fallback -->
   <video id="pip-video" muted playsinline aria-hidden="true"></video>
@@ -104,56 +137,90 @@
     <div class="drawer-header">
       <div>
         <h2 id="settings-title">Observatory</h2>
-        <p class="drawer-sub">Atmosphere, live companions &amp; acoustics</p>
+        <p class="drawer-sub">Atmosphere, shared sky &amp; acoustics</p>
       </div>
       <button type="button" class="close-btn" id="btn-close-settings" aria-label="Close settings">&times;</button>
     </div>
 
     <div class="drawer-body">
-      <!-- Live Quiet Sky Companions (Zero-Account WebSocket MQTT) -->
+      <!-- Redesigned Shared Sky / Peers Section -->
       <section class="settings-section">
-        <h3>Live Companions (WebSocket · No Account)</h3>
-        <div class="companion-panel">
+        <div class="section-head-row">
+          <h3>Shared Sky</h3>
+          <span class="status-pill" id="companion-status-pill">
+            <span class="status-ring-dot" id="companion-status-dot"></span>
+            <span id="companion-status-short">Connecting…</span>
+          </span>
+        </div>
+
+        <div class="surface-card companion-card">
           <label class="toggle-row compact-toggle">
             <div>
               <div class="toggle-title">Share Sky with Peers</div>
-              <div class="toggle-desc">Other Quiet Sky users appear as ringed rose-champagne stars when network quality is good</div>
+              <div class="toggle-desc">Fellow focusers appear anonymously as ringed companion stars</div>
             </div>
             <input type="checkbox" id="opt-companions" class="switch" />
           </label>
 
-          <div class="companion-status-row">
-            <span class="status-ring-dot" id="companion-status-dot"></span>
-            <span class="companion-status-text" id="companion-status-text">Initializing…</span>
-          </div>
-
-          <div class="companion-legend">
-            <span class="legend-item"><span class="legend-swatch swatch-source"></span>Global source stars</span>
-            <span class="legend-item"><span class="legend-swatch swatch-peer-lit"></span>Companion lit</span>
-            <span class="legend-item"><span class="legend-swatch swatch-peer-rest"></span>Companion resting</span>
-          </div>
-
-          <div class="companion-controls" id="companion-controls">
-            <label class="field-label" for="peer-room-input">Sky Room (blank = Global Sky)</label>
-            <div class="inline-field">
-              <input type="text" id="peer-room-input" class="text-input" placeholder="global" maxlength="48" autocomplete="off" />
-              <button type="button" class="btn-secondary" id="btn-apply-room">Join</button>
-              <button type="button" class="btn-chip" id="btn-copy-room" title="Copy shareable room link">Copy Link</button>
+          <div class="companion-body" id="companion-controls">
+            <!-- Room Mode Segmented Switch -->
+            <div class="segmented full-width" id="peer-mode-tabs" role="tablist" aria-label="Sky room mode">
+              <button type="button" class="seg-btn active" data-room-mode="global" role="tab" aria-selected="true">Global Sky</button>
+              <button type="button" class="seg-btn" data-room-mode="private" role="tab" aria-selected="false">Private Room</button>
             </div>
-            <p class="field-hint">Room names are SHA-256 hashed locally before connecting. Zero accounts, names, or chat.</p>
 
-            <label class="field-label" for="peer-broker-select">WebSocket Relay (MQTT over WSS)</label>
-            <select id="peer-broker-select" class="text-input select-input">
-              <option value="auto">Auto Failover (EMQX → HiveMQ)</option>
-              <option value="emqx">EMQX Public WSS (China-friendly)</option>
-              <option value="hivemq">HiveMQ Public WSS</option>
-              <option value="custom">Custom MQTT WSS URL</option>
-            </select>
-
-            <div class="custom-broker-wrap hidden" id="custom-broker-wrap">
-              <input type="url" id="peer-custom-broker" class="text-input" placeholder="wss://your-broker.example:8084/mqtt" autocomplete="off" />
-              <button type="button" class="btn-secondary" id="btn-apply-broker">Reconnect</button>
+            <!-- Global Sky Pane -->
+            <div class="room-pane" id="pane-room-global">
+              <div class="room-summary-row">
+                <span class="room-summary-text" id="companion-status-text">Sharing the open observatory anonymously.</span>
+                <button type="button" class="btn-chip" id="btn-copy-global" title="Copy observatory link">
+                  <svg class="btn-ico" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M6.5 9.5l3-3M5.3 7.4L4 8.7a2.3 2.3 0 003.3 3.3l1.3-1.3M10.7 8.6L12 7.3A2.3 2.3 0 008.7 4L7.4 5.3" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>
+                  </svg>
+                  Copy Link
+                </button>
+              </div>
             </div>
+
+            <!-- Private Room Pane -->
+            <div class="room-pane hidden" id="pane-room-private">
+              <label class="field-label" for="peer-room-input">Room Name</label>
+              <input type="text" id="peer-room-input" class="text-input" placeholder="e.g. midnight-library" maxlength="48" autocomplete="off" />
+              <div class="btn-pair">
+                <button type="button" class="btn-primary" id="btn-apply-room">Join Room</button>
+                <button type="button" class="btn-secondary" id="btn-copy-room">Copy Invite Link</button>
+              </div>
+              <p class="field-hint">Hashed locally with SHA-256 before connecting · zero accounts or chat.</p>
+            </div>
+
+            <!-- Minimal Uniform Starlight Key -->
+            <div class="star-key" aria-label="Star types">
+              <span class="star-key-item"><span class="key-swatch key-world"></span>World</span>
+              <span class="star-key-item"><span class="key-swatch key-peer-lit"></span>Peer lit</span>
+              <span class="star-key-item"><span class="key-swatch key-peer-rest"></span>Peer resting</span>
+            </div>
+
+            <!-- Advanced Relay Settings (tucked neatly out of sight) -->
+            <details class="advanced-disclosure" id="peer-advanced-details">
+              <summary class="advanced-summary">
+                <span>Relay &amp; Connection</span>
+                <span class="advanced-meta" id="companion-relay-meta">Auto</span>
+              </summary>
+              <div class="advanced-body">
+                <label class="field-label" for="peer-broker-select">WebSocket Relay (MQTT over WSS)</label>
+                <select id="peer-broker-select" class="text-input select-input">
+                  <option value="auto">Auto Failover (EMQX → HiveMQ)</option>
+                  <option value="emqx">EMQX Public WSS (China-friendly)</option>
+                  <option value="hivemq">HiveMQ Public WSS</option>
+                  <option value="custom">Custom MQTT WSS URL</option>
+                </select>
+
+                <div class="custom-broker-wrap hidden" id="custom-broker-wrap">
+                  <input type="url" id="peer-custom-broker" class="text-input" placeholder="wss://your-broker.example:8084/mqtt" autocomplete="off" />
+                  <button type="button" class="btn-secondary" id="btn-apply-broker">Connect</button>
+                </div>
+              </div>
+            </details>
           </div>
         </div>
       </section>
@@ -173,84 +240,100 @@
           <div class="custom-actions">
             <button type="button" class="btn-secondary" id="btn-apply-custom">Connect Endpoint</button>
           </div>
-          <p class="field-hint">Works with any public CORS-enabled library JSON feed or a personal proxy.</p>
+          <p class="field-hint">Works with any public CORS-enabled library JSON feed or personal proxy.</p>
         </div>
       </section>
 
       <section class="settings-section">
         <h3>Sky &amp; Presence</h3>
-        <div class="perf-row">
-          <label class="field-label" for="opt-perf-mode">Performance Profile</label>
-          <select id="opt-perf-mode" class="text-input select-input">
-            <option value="eco">Eco — 20 FPS, 1× DPR (Lowest CPU &amp; RAM)</option>
-            <option value="balanced">Balanced — 30 FPS, 1.5× DPR</option>
-            <option value="smooth">Smooth — 60 FPS, 2× DPR</option>
-          </select>
-          <p class="field-hint">Eco pauses rendering completely when hidden (unless PiP is open) and uses pre-cached sprites.</p>
+        <div class="surface-card toggle-card">
+          <label class="toggle-row">
+            <div>
+              <div class="toggle-title">Constellation Filaments</div>
+              <div class="toggle-desc">Gossamer threads linking nearby human stars</div>
+            </div>
+            <input type="checkbox" id="opt-filaments" class="switch" />
+          </label>
+
+          <label class="toggle-row">
+            <div>
+              <div class="toggle-title">Observatory Meridian</div>
+              <div class="toggle-desc">Faint celestial astrolabe arcs across the night dome</div>
+            </div>
+            <input type="checkbox" id="opt-meridian" class="switch" />
+          </label>
+
+          <label class="toggle-row">
+            <div>
+              <div class="toggle-title">Calm Motion</div>
+              <div class="toggle-desc">Slower sidereal drift and gentler shimmer</div>
+            </div>
+            <input type="checkbox" id="opt-calm-motion" class="switch" />
+          </label>
+
+          <label class="toggle-row">
+            <div>
+              <div class="toggle-title">Quiet Murmur</div>
+              <div class="toggle-desc">Subtle single-line whisper of live global activity</div>
+            </div>
+            <input type="checkbox" id="opt-murmur" class="switch" />
+          </label>
+
+          <label class="toggle-row">
+            <div>
+              <div class="toggle-title">Quiet Elapsed Time</div>
+              <div class="toggle-desc">Show a soft minutes-lit note while focusing</div>
+            </div>
+            <input type="checkbox" id="opt-elapsed" class="switch" />
+          </label>
         </div>
-
-        <label class="toggle-row">
-          <div>
-            <div class="toggle-title">Constellation Filaments</div>
-            <div class="toggle-desc">Ultra-faint threads linking nearby background source stars</div>
-          </div>
-          <input type="checkbox" id="opt-filaments" class="switch" />
-        </label>
-
-        <label class="toggle-row">
-          <div>
-            <div class="toggle-title">Quiet Murmur</div>
-            <div class="toggle-desc">Subtle single-line whisper of live global activity</div>
-          </div>
-          <input type="checkbox" id="opt-murmur" class="switch" />
-        </label>
-
-        <label class="toggle-row">
-          <div>
-            <div class="toggle-title">Quiet Elapsed Time</div>
-            <div class="toggle-desc">Show a soft minutes-lit note while focusing (hidden by default)</div>
-          </div>
-          <input type="checkbox" id="opt-elapsed" class="switch" />
-        </label>
       </section>
 
       <section class="settings-section">
         <div class="section-head-row">
-          <h3>Web Audio Soundscape</h3>
+          <h3>Acoustic Soundscape</h3>
           <button type="button" class="btn-chip" id="btn-sound-drawer">Off</button>
         </div>
 
-        <div class="slider-group">
-          <div class="slider-label">
-            <span>Night Air</span>
-            <span id="val-air">45%</span>
+        <div class="surface-card sound-card">
+          <div class="slider-group">
+            <div class="slider-label">
+              <span>Night Air</span>
+              <span id="val-air">45%</span>
+            </div>
+            <input type="range" id="vol-air" min="0" max="100" value="45" class="slider" />
           </div>
-          <input type="range" id="vol-air" min="0" max="100" value="45" class="slider" />
-        </div>
 
-        <div class="slider-group">
-          <div class="slider-label">
-            <span>Soft Rain</span>
-            <span id="val-rain">25%</span>
+          <div class="slider-group">
+            <div class="slider-label">
+              <span>Soft Rain</span>
+              <span id="val-rain">25%</span>
+            </div>
+            <input type="range" id="vol-rain" min="0" max="100" value="25" class="slider" />
           </div>
-          <input type="range" id="vol-rain" min="0" max="100" value="25" class="slider" />
-        </div>
 
-        <div class="slider-group">
-          <div class="slider-label">
-            <span>Stellar Chimes</span>
-            <span id="val-chimes">20%</span>
+          <div class="slider-group">
+            <div class="slider-label">
+              <span>Stellar Chimes</span>
+              <span id="val-chimes">20%</span>
+            </div>
+            <input type="range" id="vol-chimes" min="0" max="100" value="20" class="slider" />
           </div>
-          <input type="range" id="vol-chimes" min="0" max="100" value="20" class="slider" />
         </div>
       </section>
 
       <section class="settings-section">
-        <h3>App Installation (PWA)</h3>
-        <div class="pwa-box" id="pwa-status-box">
-          <p class="pwa-status-text" id="pwa-status-text">Checking installability…</p>
+        <h3>App Installation</h3>
+        <div class="surface-card pwa-box" id="pwa-status-box">
+          <div class="pwa-head">
+            <span class="pwa-status-text" id="pwa-status-text">Checking installability…</span>
+            <span class="pwa-badge hidden" id="pwa-badge"></span>
+          </div>
           <p class="pwa-hint-text hidden" id="pwa-hint-text"></p>
-          <button type="button" class="btn-primary hidden" id="btn-install-drawer">Install Quiet Sky</button>
+          <div class="pwa-actions">
+            <button type="button" class="btn-primary hidden" id="btn-install-drawer">Install Quiet Sky</button>
+            <button type="button" class="btn-secondary hidden" id="btn-copy-serve-cmd">Copy Local Server Command</button>
+          </div>
         </div>
       </section>
 

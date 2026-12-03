@@ -1,35 +1,47 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
-    <radialGradient id="skyBg" cx="50%" cy="46%" r="68%">
-      <stop offset="0%" stop-color="#121c3a"/>
-      <stop offset="65%" stop-color="#080d20"/>
-      <stop offset="100%" stop-color="#050814"/>
+    <radialGradient id="skyBg" cx="50%" cy="44%" r="72%">
+      <stop offset="0%" stop-color="#111d38"/>
+      <stop offset="58%" stop-color="#080e20"/>
+      <stop offset="100%" stop-color="#040711"/>
+    </radialGradient>
+    <radialGradient id="hearthGlow" cx="50%" cy="96%" r="55%">
+      <stop offset="0%" stop-color="#d8a25e" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#040711" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="pearlHalo" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#fffdf4" stop-opacity="1"/>
-      <stop offset="18%" stop-color="#ffefc9" stop-opacity="0.92"/>
-      <stop offset="42%" stop-color="#f5c97a" stop-opacity="0.34"/>
-      <stop offset="72%" stop-color="#a8c3ff" stop-opacity="0.09"/>
-      <stop offset="100%" stop-color="#050814" stop-opacity="0"/>
+      <stop offset="0%" stop-color="#fffef8" stop-opacity="1"/>
+      <stop offset="16%" stop-color="#ffefc8" stop-opacity="0.9"/>
+      <stop offset="40%" stop-color="#f3c981" stop-opacity="0.32"/>
+      <stop offset="70%" stop-color="#9ec8ff" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#040711" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="pearlCore" cx="50%" cy="50%" r="50%">
       <stop offset="0%" stop-color="#ffffff"/>
-      <stop offset="55%" stop-color="#fff4d6"/>
-      <stop offset="100%" stop-color="#f6cc84" stop-opacity="0"/>
+      <stop offset="52%" stop-color="#fff4d6"/>
+      <stop offset="100%" stop-color="#f3c981" stop-opacity="0"/>
     </radialGradient>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#skyBg)"/>
-  <circle cx="256" cy="256" r="196" fill="url(#pearlHalo)"/>
-  <circle cx="256" cy="256" r="136" fill="none" stroke="#c3d6ff" stroke-opacity="0.22" stroke-width="2.5"/>
-  <circle cx="256" cy="256" r="86" fill="none" stroke="#fae0af" stroke-opacity="0.38" stroke-width="3"/>
-  <circle cx="256" cy="256" r="42" fill="url(#pearlCore)"/>
-  <circle cx="256" cy="256" r="18" fill="#ffffff"/>
-  <circle cx="324" cy="203" r="6" fill="#fff0cc" opacity="0.92"/>
-  <circle cx="188" cy="309" r="4.5" fill="#ffe8bc" opacity="0.72"/>
-  <circle cx="371" cy="328" r="5.5" fill="#bad9ff" opacity="0.82"/>
-  <circle cx="149" cy="172" r="4.5" fill="#d4c6ff" opacity="0.68"/>
-  <circle cx="169" cy="94" r="6.5" fill="#a8d1ff" opacity="0.78"/>
-  <circle cx="430" cy="296" r="5.5" fill="#8de4d8" opacity="0.72"/>
-  <circle cx="184" cy="422" r="6" fill="#f6ad7b" opacity="0.72"/>
-  <circle cx="352" cy="84" r="4.5" fill="#f7d794" opacity="0.64"/>
+  <rect width="512" height="512" fill="url(#skyBg)"/>
+  <rect width="512" height="512" fill="url(#hearthGlow)"/>
+  <!-- Subtle observatory meridian arc -->
+  <circle cx="256" cy="256" r="190" fill="none" stroke="#c8dcff" stroke-opacity="0.09" stroke-width="1.5"/>
+  <!-- Anchor Star Halo & Airy Rings -->
+  <circle cx="256" cy="256" r="188" fill="url(#pearlHalo)"/>
+  <circle cx="256" cy="256" r="132" fill="none" stroke="#c6daff" stroke-opacity="0.2" stroke-width="2.2"/>
+  <circle cx="256" cy="256" r="82" fill="none" stroke="#f7dca8" stroke-opacity="0.42" stroke-width="2.8"/>
+  <!-- Subtle 4-point diffraction glint -->
+  <path d="M256 206 L259 253 L306 256 L259 259 L256 306 L253 259 L206 256 L253 253 Z" fill="#fff7e2" opacity="0.55"/>
+  <circle cx="256" cy="256" r="38" fill="url(#pearlCore)"/>
+  <circle cx="256" cy="256" r="16" fill="#ffffff"/>
+  <!-- Companion & World Stars -->
+  <circle cx="322" cy="204" r="5.5" fill="#fff1d2" opacity="0.92"/>
+  <circle cx="190" cy="308" r="4.2" fill="#ffe7be" opacity="0.72"/>
+  <circle cx="364" cy="336" r="15" fill="none" stroke="#f2be9b" stroke-opacity="0.45" stroke-width="2"/>
+  <circle cx="364" cy="336" r="5" fill="#ffe5cc" opacity="0.95"/>
+  <circle cx="152" cy="176" r="4.2" fill="#9ec8ff" opacity="0.82"/>
+  <circle cx="176" cy="108" r="5" fill="#84ddd0" opacity="0.76"/>
+  <circle cx="394" cy="156" r="4" fill="#f5d692" opacity="0.74"/>
+  <circle cx="144" cy="368" r="4.8" fill="#f2b086" opacity="0.72"/>
+  <circle cx="332" cy="96" r="3.5" fill="#dce8ff" opacity="0.65"/>
 </svg>
