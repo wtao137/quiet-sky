@@ -1,5 +1,6 @@
-/* Quiet Sky — Progressive Web App Service Worker (v4) */
-const CACHE_NAME = 'quiet-sky-shell-v4';
+/* Quiet Sky — Subpath-Isolated Progressive Web App Service Worker (v4.1) */
+const CACHE_PREFIX = 'quiet-sky-shell-';
+const CACHE_NAME = `${CACHE_PREFIX}v5`;
 const APP_SHELL = [
   './',
   './index.html',
@@ -14,24 +15,31 @@ const APP_SHELL = [
   './icons/icon-maskable-512.png'
 ];
 
+function getScopeUrl() {
+  return new URL(self.registration.scope);
+}
+
 self.addEventListener('install', (event) => {
+  const scopeUrl = getScopeUrl();
   event.waitUntil(
     caches.open(CACHE_NAME)
       .then((cache) => Promise.all(
-        APP_SHELL.map((asset) =>
-          cache.add(new Request(asset, { cache: 'reload' })).catch(() => {})
-        )
+        APP_SHELL.map((asset) => {
+          const assetUrl = new URL(asset, scopeUrl).href;
+          return cache.add(new Request(assetUrl, { cache: 'reload' })).catch(() => {});
+        })
       ))
       .then(() => self.skipWaiting())
   );
 });
 
 self.addEventListener('activate', (event) => {
+  // Only delete older Quiet Sky caches — never touch sibling PWAs sharing the same domain!
   event.waitUntil(
     caches.keys()
       .then((keys) => Promise.all(
         keys
-          .filter((key) => key !== CACHE_NAME)
+          .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
           .map((key) => caches.delete(key))
       ))
       .then(() => self.clients.claim())
@@ -43,42 +51,49 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
+  const scopeUrl = getScopeUrl();
 
-  // Never intercept cross-origin live APIs, JSONP, or WebSockets
-  if (url.origin !== self.location.origin) {
+  // Strictly handle only requests inside this PWA's own subpath scope
+  if (url.origin !== scopeUrl.origin || !url.pathname.startsWith(scopeUrl.pathname)) {
     return;
   }
 
-  // Navigation requests: network-first with cached app-shell fallback
+  const indexUrl = new URL('./index.html', scopeUrl).href;
+  const rootUrl = scopeUrl.href;
+
+  // Navigation requests: network-first with subpath-scoped app-shell fallback
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req)
         .then((res) => {
           if (res && res.ok) {
             const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy));
+            caches.open(CACHE_NAME).then((cache) => cache.put(indexUrl, copy));
           }
           return res;
         })
-        .catch(() => caches.match('./index.html').then((r) => r || caches.match('./')))
+        .catch(() => caches.open(CACHE_NAME).then((cache) =>
+          cache.match(indexUrl).then((r) => r || cache.match(rootUrl))
+        ))
     );
     return;
   }
 
-  // Static app shell assets: stale-while-revalidate
+  // Static app shell assets: stale-while-revalidate isolated to CACHE_NAME
   event.respondWith(
-    caches.match(req).then((cached) => {
-      const networkFetch = fetch(req)
-        .then((res) => {
-          if (res && res.ok && res.type === 'basic') {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
-          }
-          return res;
-        })
-        .catch(() => cached);
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.match(req).then((cached) => {
+        const networkFetch = fetch(req)
+          .then((res) => {
+            if (res && res.ok && res.type === 'basic') {
+              cache.put(req, res.clone());
+            }
+            return res;
+          })
+          .catch(() => cached);
 
-      return cached || networkFetch;
-    })
+        return cached || networkFetch;
+      })
+    )
   );
 });

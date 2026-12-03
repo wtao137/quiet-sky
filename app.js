@@ -4384,6 +4384,7 @@ function initApp() {
   const sourceDot = document.getElementById('source-dot');
   const sourceText = document.getElementById('source-text');
   const companionPillBadge = document.getElementById('companion-pill-badge');
+  const popoverBackdrop = document.getElementById('popover-backdrop');
   const sourcePopover = document.getElementById('source-popover');
   const sourcePopoverList = document.getElementById('source-popover-list');
   const settingsSourceList = document.getElementById('settings-source-list');
@@ -4413,6 +4414,8 @@ function initApp() {
   const btnSound = document.getElementById('btn-sound');
   const btnSoundDrawer = document.getElementById('btn-sound-drawer');
   const btnPip = document.getElementById('btn-pip');
+  const pipDrawerRow = document.getElementById('pip-drawer-row');
+  const btnPipDrawer = document.getElementById('btn-pip-drawer');
   const btnLog = document.getElementById('btn-log');
   const btnSettings = document.getElementById('btn-settings');
 
@@ -4429,7 +4432,20 @@ function initApp() {
   let resizeTimer = null;
   let whisperHideTimer = null;
   let lastStatusLabel = 'Tuning';
+  let lastPeerCount = 0;
   let activeRoomMode = settings.peerRoom ? 'private' : 'global';
+
+  function updateCompanionPillBadge(count) {
+    lastPeerCount = count;
+    if (count > 0) {
+      const compact = window.innerWidth <= 520;
+      companionPillBadge.textContent = compact ? `+${count}` : `+${count} nearby`;
+      companionPillBadge.classList.remove('hidden');
+    } else {
+      companionPillBadge.classList.add('hidden');
+      companionPillBadge.textContent = '';
+    }
+  }
 
   function showToast(msg) {
     toastEl.textContent = msg;
@@ -4502,13 +4518,7 @@ function initApp() {
       renderer.fadeOutAllCompanions();
     },
     onCountChange: (count) => {
-      if (count > 0) {
-        companionPillBadge.textContent = `+${count} nearby`;
-        companionPillBadge.classList.remove('hidden');
-      } else {
-        companionPillBadge.classList.add('hidden');
-        companionPillBadge.textContent = '';
-      }
+      updateCompanionPillBadge(count);
       pipManager.syncStatus();
     }
   });
@@ -4546,10 +4556,22 @@ function initApp() {
     renderer.onVisibilityChange();
   }
 
+  const pipSupported = Boolean(
+    (window.documentPictureInPicture && typeof window.documentPictureInPicture.requestWindow === 'function')
+    || (document.pictureInPictureEnabled && typeof document.createElement('canvas').captureStream === 'function')
+  );
+  if (pipDrawerRow && pipSupported) {
+    pipDrawerRow.classList.remove('hidden');
+  }
+
   const pipManager = new PiPManager(pipVideo, renderer, {
     onStateChange: (active) => {
       btnPip.classList.toggle('active', active);
       btnPip.setAttribute('aria-pressed', String(active));
+      if (btnPipDrawer) {
+        btnPipDrawer.textContent = active ? 'Close' : 'Open';
+        btnPipDrawer.classList.toggle('active', active);
+      }
       syncBackgroundSleep();
     },
     onToggleLit: () => toggleLit(),
@@ -4631,7 +4653,7 @@ function initApp() {
     if (hit.type === 'anchor') {
       color = isLit ? '#f3d192' : '#dce8ff';
       primary = isLit ? 'Your Star · Lit' : 'Your Star · Resting';
-      const elapsed = isLit ? formatDuration(store.getCurrentElapsedMs()) : 'Click or press Space to light';
+      const elapsed = isLit ? formatDuration(store.getCurrentElapsedMs()) : 'Tap to light your star';
       meta = isLit ? `Focusing for ${elapsed}` : elapsed;
     } else if (hit.type === 'companion') {
       const lit = hit.comp.lit;
@@ -4650,13 +4672,13 @@ function initApp() {
     whisperPrimary.textContent = primary;
     whisperMeta.textContent = meta;
 
-    const padX = 160;
-    const clampedX = clamp(hit.x, padX, Math.max(padX, window.innerWidth - padX));
-    const preferAbove = hit.y > 110;
-    const clampedY = preferAbove ? (hit.y - 24) : (hit.y + 62);
+    starWhisper.classList.remove('hidden');
+    const halfW = Math.max(60, Math.ceil(starWhisper.offsetWidth * 0.5)) + 12;
+    const clampedX = clamp(hit.x, halfW, Math.max(halfW, window.innerWidth - halfW));
+    const preferAbove = hit.y > 118;
+    const clampedY = preferAbove ? (hit.y - 22) : (hit.y + 64);
     starWhisper.style.left = `${Math.round(clampedX)}px`;
     starWhisper.style.top = `${Math.round(clampedY)}px`;
-    starWhisper.classList.remove('hidden');
 
     if (whisperHideTimer) clearTimeout(whisperHideTimer);
     if (autoHideMs) {
@@ -4813,6 +4835,7 @@ function initApp() {
 
   function closeSourcePopover() {
     sourcePopover.classList.add('hidden');
+    if (popoverBackdrop) popoverBackdrop.classList.add('hidden');
     sourcePill.setAttribute('aria-expanded', 'false');
   }
 
@@ -4820,8 +4843,24 @@ function initApp() {
     e.stopPropagation();
     const open = sourcePopover.classList.contains('hidden');
     sourcePopover.classList.toggle('hidden', !open);
+    if (popoverBackdrop) popoverBackdrop.classList.toggle('hidden', !open);
     sourcePill.setAttribute('aria-expanded', String(open));
+    if (open) hideStarWhisper();
   });
+
+  if (popoverBackdrop) {
+    popoverBackdrop.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeSourcePopover();
+    });
+  }
+  const btnClosePopover = document.getElementById('btn-close-popover');
+  if (btnClosePopover) {
+    btnClosePopover.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeSourcePopover();
+    });
+  }
 
   sourcePopoverList.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-source-id]');
@@ -4976,11 +5015,19 @@ function initApp() {
 
   btnAnchor.addEventListener('click', toggleLit);
   btnPip.addEventListener('click', () => pipManager.toggle());
+  if (btnPipDrawer) {
+    btnPipDrawer.addEventListener('click', () => {
+      closeSettings();
+      pipManager.toggle();
+    });
+  }
   btnSettings.addEventListener('click', openSettings);
   btnLog.addEventListener('click', openLog);
   document.getElementById('btn-close-settings').addEventListener('click', closeSettings);
   settingsBackdrop.addEventListener('click', closeSettings);
   document.getElementById('btn-close-log').addEventListener('click', closeLog);
+  const btnCloseLogMobile = document.getElementById('btn-close-log-mobile');
+  if (btnCloseLogMobile) btnCloseLogMobile.addEventListener('click', closeLog);
   logBackdrop.addEventListener('click', closeLog);
 
   // Interactive Sky: click anchor to toggle, click a star to inspect, click sky for gentle ripple
@@ -5027,7 +5074,10 @@ function initApp() {
   window.addEventListener('touchstart', resetIdleFade, { passive: true });
   window.addEventListener('resize', () => {
     if (resizeTimer) clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => renderer.resize(), 120);
+    resizeTimer = setTimeout(() => {
+      renderer.resize();
+      updateCompanionPillBadge(lastPeerCount);
+    }, 120);
   });
 
   document.addEventListener('click', (e) => {

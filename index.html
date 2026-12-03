@@ -69,12 +69,6 @@
           <path d="M4.5 6.25L8 9.75L11.5 6.25" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
       </button>
-
-      <!-- Quick Source Switcher Popover -->
-      <div class="source-popover hidden" id="source-popover" role="listbox" aria-label="Presence data sources">
-        <div class="popover-title">Presence Source</div>
-        <div id="source-popover-list"></div>
-      </div>
     </div>
 
     <nav class="hud-actions" aria-label="Observatory controls">
@@ -95,7 +89,7 @@
         </svg>
       </button>
 
-      <button type="button" class="icon-btn" id="btn-pip" title="Picture-in-Picture (P)" aria-label="Toggle Picture-in-Picture" aria-pressed="false">
+      <button type="button" class="icon-btn btn-pip-hud" id="btn-pip" title="Picture-in-Picture (P)" aria-label="Toggle Picture-in-Picture" aria-pressed="false">
         <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
           <rect x="2.8" y="4.2" width="14.4" height="11.6" rx="2.2" stroke="currentColor" stroke-width="1.45"/>
           <rect x="9.8" y="9.2" width="5.4" height="4.4" rx="1" fill="currentColor" fill-opacity="0.72"/>
@@ -131,9 +125,21 @@
   <!-- Toast Notification -->
   <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
-  <!-- Settings Slide-Over Drawer -->
+  <!-- Quick Source Switcher Popover (Bottom Sheet on Mobile) -->
+  <div class="backdrop popover-backdrop hidden" id="popover-backdrop"></div>
+  <div class="source-popover hidden" id="source-popover" role="listbox" aria-label="Presence data sources">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="popover-head">
+      <div class="popover-title">Presence Source</div>
+      <button type="button" class="close-btn popover-close" id="btn-close-popover" aria-label="Close source list">&times;</button>
+    </div>
+    <div id="source-popover-list"></div>
+  </div>
+
+  <!-- Settings Slide-Over Drawer (Bottom Sheet on Mobile) -->
   <div class="backdrop hidden" id="settings-backdrop"></div>
   <aside class="drawer hidden" id="settings-drawer" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="sheet-handle" aria-hidden="true"></div>
     <div class="drawer-header">
       <div>
         <h2 id="settings-title">Observatory</h2>
@@ -286,6 +292,14 @@
             </div>
             <input type="checkbox" id="opt-elapsed" class="switch" />
           </label>
+
+          <div class="toggle-row action-row hidden" id="pip-drawer-row">
+            <div>
+              <div class="toggle-title">Picture-in-Picture</div>
+              <div class="toggle-desc">Keep a compact floating observatory window on screen</div>
+            </div>
+            <button type="button" class="btn-chip" id="btn-pip-drawer">Open</button>
+          </div>
         </div>
       </section>
 
@@ -337,7 +351,7 @@
         </div>
       </section>
 
-      <section class="settings-section">
+      <section class="settings-section desktop-only-section">
         <h3>Shortcuts</h3>
         <div class="shortcuts-grid">
           <span><kbd>Space</kbd> Light / Rest star</span>
@@ -355,9 +369,12 @@
   <div class="backdrop hidden" id="log-backdrop"></div>
   <section class="modal hidden" id="log-modal" role="dialog" aria-modal="true" aria-labelledby="log-title">
     <div class="modal-header">
-      <div>
-        <h2 id="log-title">Observatory Log</h2>
-        <p class="drawer-sub">Hours your star has stayed lit</p>
+      <div class="modal-header-top">
+        <div>
+          <h2 id="log-title">Observatory Log</h2>
+          <p class="drawer-sub">Hours your star has stayed lit</p>
+        </div>
+        <button type="button" class="close-btn modal-close-mobile" id="btn-close-log-mobile" aria-label="Close Observatory Log">&times;</button>
       </div>
       <div class="modal-header-right">
         <div class="segmented" id="log-tabs" role="tablist" aria-label="Timeframe">
@@ -366,7 +383,7 @@
           <button type="button" class="seg-btn" data-view="monthly" role="tab" aria-selected="false">Monthly</button>
           <button type="button" class="seg-btn" data-view="yearly" role="tab" aria-selected="false">Yearly</button>
         </div>
-        <button type="button" class="close-btn" id="btn-close-log" aria-label="Close Observatory Log">&times;</button>
+        <button type="button" class="close-btn modal-close-desktop" id="btn-close-log" aria-label="Close Observatory Log">&times;</button>
       </div>
     </div>
 
