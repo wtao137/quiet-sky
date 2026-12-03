@@ -126,6 +126,12 @@ const PREFERS_REDUCED = Boolean(
   window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 );
 
+const SOUND_PRESETS = {
+  rainy: { air: 30, rain: 55, thunder: 25, fire: 0, crickets: 0, chimes: 15 },
+  hearth: { air: 20, rain: 0, thunder: 0, fire: 60, crickets: 0, chimes: 20 },
+  meadow: { air: 30, rain: 0, thunder: 0, fire: 0, crickets: 45, chimes: 25 }
+};
+
 const DEFAULT_SETTINGS = {
   source: 'auto',
   customUrl: '',
@@ -142,6 +148,9 @@ const DEFAULT_SETTINGS = {
   soundEnabled: false,
   volAir: 45,
   volRain: 25,
+  volThunder: 0,
+  volFire: 0,
+  volCrickets: 0,
   volChimes: 20
 };
 
@@ -316,6 +325,9 @@ function loadSettings() {
     }
     merged.volAir = clamp(Number(merged.volAir), 0, 100);
     merged.volRain = clamp(Number(merged.volRain), 0, 100);
+    merged.volThunder = clamp(Number(merged.volThunder), 0, 100);
+    merged.volFire = clamp(Number(merged.volFire), 0, 100);
+    merged.volCrickets = clamp(Number(merged.volCrickets), 0, 100);
     merged.volChimes = clamp(Number(merged.volChimes), 0, 100);
     merged.showMeridian = merged.showMeridian !== false;
     merged.calmMotion = Boolean(merged.calmMotion);
@@ -653,12 +665,12 @@ class SessionStore {
 }
 
 /* --------------------------------------------------------------------------
-   3. ACOUSTIC OBSERVATORY WEB AUDIO SOUNDSCAPE ENGINE
-      - Coprime loop buffers (4.1s brown, 4.7s pink) prevent audible loop seam
-      - Breathing Night Air (warm floor + slow LFO high altitude breeze)
-      - Realistic Soft Rain (filtered pink bed + bandpass noise-burst droplets)
-      - Celestial Chimes (D-Lydian harmonic glass-felt bells + stereo damped delay)
-      - Tactile focus cues for lighting/resting star & sky ripples
+   3. CURATED NOCTURNAL WEB AUDIO SOUNDSCAPE ENGINE (Moodist-Inspired)
+      - 6 cohesive focus layers: Night Air, Soft Rain, Distant Thunder,
+        Hearth Fire, Night Crickets, Stellar Chimes
+      - True lazy-gating: every continuous DSP source & event timer only runs
+        while enabled AND volume > 0 (0% CPU for silent layers)
+      - Shared coprime loop buffers (4.1s brown, 4.7s pink, 1.4s white ~520 KB)
       - Full AudioContext.suspend() when muted (0% audio CPU)
    -------------------------------------------------------------------------- */
 
@@ -666,17 +678,35 @@ class SoundscapeEngine {
   constructor(settings) {
     this.ctx = null;
     this.masterGain = null;
-    this.airGain = null;
-    this.rainGain = null;
     this.chimeBus = null;
-    this.dropNoiseBuf = null;
+
+    this.bufBrown = null;
+    this.bufPink = null;
+    this.bufWhite = null;
+
+    // Lazy continuous DSP channel handles
+    this._airNode = null;
+    this._rainNode = null;
+    this._fireNode = null;
+
+    // Event-driven channel timers
+    this._rainDropTimer = null;
+    this._thunderTimer = null;
+    this._fireCrackleTimer = null;
+    this._cricketTimer = null;
+    this._suspendTimer = null;
+
     this.enabled = false;
-    this.volAir = (settings.volAir || 45) / 100;
-    this.volRain = (settings.volRain || 25) / 100;
-    this.volChimes = (settings.volChimes || 20) / 100;
+    this.vols = {
+      air: clamp(settings.volAir != null ? settings.volAir : 45, 0, 100) / 100,
+      rain: clamp(settings.volRain != null ? settings.volRain : 25, 0, 100) / 100,
+      thunder: clamp(settings.volThunder != null ? settings.volThunder : 0, 0, 100) / 100,
+      fire: clamp(settings.volFire != null ? settings.volFire : 0, 0, 100) / 100,
+      crickets: clamp(settings.volCrickets != null ? settings.volCrickets : 0, 0, 100) / 100,
+      chimes: clamp(settings.volChimes != null ? settings.volChimes : 20, 0, 100) / 100
+    };
+
     this.lastChimeAt = 0;
-    this.rainDropTimer = null;
-    this.suspendTimer = null;
     // Warm nocturnal D-Lydian / Maj9 voicings (Hz)
     this.scale = [293.66, 329.63, 369.99, 440.00, 493.88, 554.37, 587.33, 659.25, 739.99, 880.00];
   }
@@ -693,79 +723,12 @@ class SoundscapeEngine {
     this.masterGain.gain.value = 0.0001;
     this.masterGain.connect(ctx.destination);
 
-    // 1. Night Air: warm lowpass brown floor + subtle breathing altitude breeze
-    const airBuf = this._createSeamlessNoise(ctx, 4.1, 'brown');
-    const airSrc = ctx.createBufferSource();
-    airSrc.buffer = airBuf;
-    airSrc.loop = true;
+    // 3 compact shared coprime noise buffers (~520 KB RAM total across all 6 channels)
+    this.bufBrown = this._createSeamlessNoise(ctx, 4.1, 'brown');
+    this.bufPink = this._createSeamlessNoise(ctx, 4.7, 'pink');
+    this.bufWhite = this._createSeamlessNoise(ctx, 1.4, 'white');
 
-    const airLow = ctx.createBiquadFilter();
-    airLow.type = 'lowpass';
-    airLow.frequency.value = 185;
-    airLow.Q.value = 0.65;
-
-    const airBreeze = ctx.createBiquadFilter();
-    airBreeze.type = 'bandpass';
-    airBreeze.frequency.value = 390;
-    airBreeze.Q.value = 1.4;
-
-    const breezeLfo = ctx.createOscillator();
-    breezeLfo.type = 'sine';
-    breezeLfo.frequency.value = 0.055; // ~18s gentle breathing cycle
-    const breezeLfoDepth = ctx.createGain();
-    breezeLfoDepth.gain.value = 95;
-    breezeLfo.connect(breezeLfoDepth);
-    breezeLfoDepth.connect(airBreeze.frequency);
-    breezeLfo.start();
-
-    const breezeGain = ctx.createGain();
-    breezeGain.gain.value = 0.22;
-
-    this.airGain = ctx.createGain();
-    this.airGain.gain.value = this.volAir * 0.26;
-
-    airSrc.connect(airLow);
-    airLow.connect(this.airGain);
-    airSrc.connect(airBreeze);
-    airBreeze.connect(breezeGain);
-    breezeGain.connect(this.airGain);
-    this.airGain.connect(this.masterGain);
-    airSrc.start();
-
-    // 2. Soft Rain: coprime 4.7s warm pink noise bed + subtle stereo width
-    const rainBuf = this._createSeamlessNoise(ctx, 4.7, 'pink');
-    const rainSrc = ctx.createBufferSource();
-    rainSrc.buffer = rainBuf;
-    rainSrc.loop = true;
-
-    const rainHP = ctx.createBiquadFilter();
-    rainHP.type = 'highpass';
-    rainHP.frequency.value = 640;
-
-    const rainLP = ctx.createBiquadFilter();
-    rainLP.type = 'lowpass';
-    rainLP.frequency.value = 3100;
-
-    const rainWarm = ctx.createBiquadFilter();
-    rainWarm.type = 'peaking';
-    rainWarm.frequency.value = 1600;
-    rainWarm.Q.value = 0.8;
-    rainWarm.gain.value = -3.5;
-
-    this.rainGain = ctx.createGain();
-    this.rainGain.gain.value = this.volRain * 0.13;
-
-    rainSrc.connect(rainHP);
-    rainHP.connect(rainLP);
-    rainLP.connect(rainWarm);
-    rainWarm.connect(this.rainGain);
-    this.rainGain.connect(this.masterGain);
-    rainSrc.start();
-
-    // Compact 0.45s white noise buffer for realistic raindrop micro-impulses
-    this.dropNoiseBuf = this._createSeamlessNoise(ctx, 0.45, 'white');
-
-    // 3. Shared Celestial Shimmer Bus (lightweight stereo damped feedback delay)
+    // Shared Celestial Shimmer Bus (lightweight stereo damped feedback delay)
     this.chimeBus = ctx.createGain();
     this.chimeBus.gain.value = 1.0;
     this.chimeBus.connect(this.masterGain);
@@ -790,7 +753,6 @@ class SoundscapeEngine {
     const wetGain = ctx.createGain();
     wetGain.gain.value = 0.34;
 
-    // Cross-coupled ping-pong space
     this.chimeBus.connect(delayL);
     delayL.connect(dampL);
     dampL.connect(fbL);
@@ -852,7 +814,6 @@ class SoundscapeEngine {
       }
     }
 
-    // Cosine crossfade seam for seamless looping
     for (let i = 0; i < fade; i += 1) {
       const t = 0.5 - 0.5 * Math.cos((i / fade) * Math.PI);
       data[i] = data[i] * t + data[len - fade + i] * (1 - t);
@@ -860,11 +821,371 @@ class SoundscapeEngine {
     return buffer;
   }
 
+  _connectPanned(node, panVal, dest) {
+    if (typeof this.ctx.createStereoPanner === 'function') {
+      const pan = this.ctx.createStereoPanner();
+      pan.pan.value = clamp(panVal, -0.8, 0.8);
+      node.connect(pan);
+      pan.connect(dest);
+    } else {
+      node.connect(dest);
+    }
+  }
+
+  /* -- Lazy Continuous Channels (0% CPU when volume == 0) -- */
+  _syncAirChannel() {
+    const want = this.enabled && this.vols.air > 0.005;
+    if (!want) {
+      if (this._airNode) {
+        const handle = this._airNode;
+        this._airNode = null;
+        this._fadeAndStopHandle(handle);
+      }
+      return;
+    }
+    if (!this.ctx) return;
+    if (!this._airNode) {
+      const ctx = this.ctx;
+      const src = ctx.createBufferSource();
+      src.buffer = this.bufBrown;
+      src.loop = true;
+
+      const low = ctx.createBiquadFilter();
+      low.type = 'lowpass';
+      low.frequency.value = 185;
+      low.Q.value = 0.65;
+
+      const breeze = ctx.createBiquadFilter();
+      breeze.type = 'bandpass';
+      breeze.frequency.value = 390;
+      breeze.Q.value = 1.4;
+
+      const lfo = ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.value = 0.055;
+      const lfoDepth = ctx.createGain();
+      lfoDepth.gain.value = 95;
+      lfo.connect(lfoDepth);
+      lfoDepth.connect(breeze.frequency);
+
+      const breezeGain = ctx.createGain();
+      breezeGain.gain.value = 0.22;
+
+      const gain = ctx.createGain();
+      gain.gain.value = 0.0001;
+
+      src.connect(low);
+      low.connect(gain);
+      src.connect(breeze);
+      breeze.connect(breezeGain);
+      breezeGain.connect(gain);
+      gain.connect(this.masterGain);
+
+      src.start();
+      lfo.start();
+      this._airNode = { gain, sources: [src, lfo] };
+    }
+    this._airNode.gain.gain.setTargetAtTime(this.vols.air * 0.26, this.ctx.currentTime, 0.16);
+  }
+
+  _syncRainChannel() {
+    const want = this.enabled && this.vols.rain > 0.005;
+    if (!want) {
+      if (this._rainNode) {
+        const handle = this._rainNode;
+        this._rainNode = null;
+        this._fadeAndStopHandle(handle);
+      }
+      if (this._rainDropTimer) {
+        clearInterval(this._rainDropTimer);
+        this._rainDropTimer = null;
+      }
+      return;
+    }
+    if (!this.ctx) return;
+    if (!this._rainNode) {
+      const ctx = this.ctx;
+      const src = ctx.createBufferSource();
+      src.buffer = this.bufPink;
+      src.loop = true;
+
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 640;
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 3100;
+
+      const warm = ctx.createBiquadFilter();
+      warm.type = 'peaking';
+      warm.frequency.value = 1600;
+      warm.Q.value = 0.8;
+      warm.gain.value = -3.5;
+
+      const gain = ctx.createGain();
+      gain.gain.value = 0.0001;
+
+      src.connect(hp);
+      hp.connect(lp);
+      lp.connect(warm);
+      warm.connect(gain);
+      gain.connect(this.masterGain);
+      src.start();
+
+      this._rainNode = { gain, sources: [src] };
+    }
+    this._rainNode.gain.gain.setTargetAtTime(this.vols.rain * 0.13, this.ctx.currentTime, 0.16);
+
+    if (!this._rainDropTimer) {
+      this._rainDropTimer = setInterval(() => {
+        if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.vols.rain <= 0.01) return;
+        if (Math.random() > 0.62) return;
+        const now = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.bufWhite;
+        const offset = Math.random() * 1.1;
+
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 1800 + Math.random() * 2800;
+        bp.Q.value = 3.2 + Math.random() * 2.4;
+
+        const env = this.ctx.createGain();
+        const dur = 0.016 + Math.random() * 0.018;
+        const peak = (0.012 + Math.random() * 0.014) * this.vols.rain;
+        env.gain.setValueAtTime(0.0001, now);
+        env.gain.linearRampToValueAtTime(peak, now + 0.0025);
+        env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+        src.connect(bp);
+        bp.connect(env);
+        this._connectPanned(env, (Math.random() * 2 - 1) * 0.72, this.masterGain);
+        src.start(now, offset, dur + 0.01);
+      }, 340);
+    }
+  }
+
+  _syncFireChannel() {
+    const want = this.enabled && this.vols.fire > 0.005;
+    if (!want) {
+      if (this._fireNode) {
+        const handle = this._fireNode;
+        this._fireNode = null;
+        this._fadeAndStopHandle(handle);
+      }
+      if (this._fireCrackleTimer) {
+        clearTimeout(this._fireCrackleTimer);
+        this._fireCrackleTimer = null;
+      }
+      return;
+    }
+    if (!this.ctx) return;
+    if (!this._fireNode) {
+      const ctx = this.ctx;
+      const src = ctx.createBufferSource();
+      src.buffer = this.bufBrown;
+      src.loop = true;
+
+      // Cozy hearth warmth rumble + slow flickering draft
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 115;
+      bp.Q.value = 0.85;
+
+      const lfo = ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.value = 0.28;
+      const lfoDepth = ctx.createGain();
+      lfoDepth.gain.value = 26;
+      lfo.connect(lfoDepth);
+      lfoDepth.connect(bp.frequency);
+
+      const gain = ctx.createGain();
+      gain.gain.value = 0.0001;
+
+      src.connect(bp);
+      bp.connect(gain);
+      gain.connect(this.masterGain);
+      src.start();
+      lfo.start();
+
+      this._fireNode = { gain, sources: [src, lfo] };
+    }
+    this._fireNode.gain.gain.setTargetAtTime(this.vols.fire * 0.24, this.ctx.currentTime, 0.16);
+
+    if (!this._fireCrackleTimer) {
+      const scheduleCrackle = () => {
+        if (!this.enabled || this.vols.fire <= 0.005) {
+          this._fireCrackleTimer = null;
+          return;
+        }
+        const delay = 140 + Math.random() * 680;
+        this._fireCrackleTimer = setTimeout(() => {
+          this._fireCrackleTimer = null;
+          if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.vols.fire <= 0.005) return;
+          // Play 1–3 tiny dry wood-ember crackle pops
+          const burst = Math.random() < 0.35 ? 2 : 1;
+          for (let b = 0; b < burst; b += 1) {
+            const now = this.ctx.currentTime + b * (0.015 + Math.random() * 0.025);
+            const src = this.ctx.createBufferSource();
+            src.buffer = this.bufWhite;
+            const hp = this.ctx.createBiquadFilter();
+            hp.type = 'bandpass';
+            hp.frequency.value = 2800 + Math.random() * 3800;
+            hp.Q.value = 2.4 + Math.random() * 2.2;
+
+            const env = this.ctx.createGain();
+            const dur = 0.006 + Math.random() * 0.011;
+            const amp = (0.016 + Math.random() * 0.028) * this.vols.fire;
+            env.gain.setValueAtTime(0.0001, now);
+            env.gain.linearRampToValueAtTime(amp, now + 0.0012);
+            env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+            src.connect(hp);
+            hp.connect(env);
+            this._connectPanned(env, (Math.random() * 2 - 1) * 0.45, this.masterGain);
+            src.start(now, Math.random() * 1.1, dur + 0.008);
+          }
+          scheduleCrackle();
+        }, delay);
+      };
+      scheduleCrackle();
+    }
+  }
+
+  /* -- Event-Driven Channels (Distant Thunder & Night Crickets) -- */
+  _syncThunderChannel() {
+    const want = this.enabled && this.vols.thunder > 0.005;
+    if (!want) {
+      if (this._thunderTimer) {
+        clearTimeout(this._thunderTimer);
+        this._thunderTimer = null;
+      }
+      return;
+    }
+    if (this._thunderTimer) return;
+
+    const triggerRoll = (initial) => {
+      const waitMs = initial ? (1600 + Math.random() * 2400) : (9500 + Math.random() * 13500);
+      this._thunderTimer = setTimeout(() => {
+        this._thunderTimer = null;
+        if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.vols.thunder <= 0.005) return;
+
+        const now = this.ctx.currentTime;
+        const dur = 3.2 + Math.random() * 2.4;
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.bufBrown;
+        src.loop = true;
+
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(140 + Math.random() * 45, now);
+        lp.frequency.exponentialRampToValueAtTime(52, now + dur);
+        lp.Q.value = 1.2;
+
+        const env = this.ctx.createGain();
+        const peak = (0.14 + Math.random() * 0.12) * this.vols.thunder;
+        env.gain.setValueAtTime(0.0001, now);
+        env.gain.linearRampToValueAtTime(peak, now + 0.25 + Math.random() * 0.35);
+        // Secondary rolling rumble echo
+        env.gain.linearRampToValueAtTime(peak * 0.48, now + dur * 0.42);
+        env.gain.linearRampToValueAtTime(peak * 0.72, now + dur * 0.56);
+        env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+        src.connect(lp);
+        lp.connect(env);
+        this._connectPanned(env, (Math.random() * 2 - 1) * 0.55, this.masterGain);
+        src.start(now, Math.random() * 2.0, dur + 0.1);
+
+        triggerRoll(false);
+      }, waitMs);
+    };
+    triggerRoll(true);
+  }
+
+  _syncCricketsChannel() {
+    const want = this.enabled && this.vols.crickets > 0.005;
+    if (!want) {
+      if (this._cricketTimer) {
+        clearTimeout(this._cricketTimer);
+        this._cricketTimer = null;
+      }
+      return;
+    }
+    if (this._cricketTimer) return;
+
+    const scheduleChirp = (initial) => {
+      const waitMs = initial ? (450 + Math.random() * 600) : (1200 + Math.random() * 2400);
+      this._cricketTimer = setTimeout(() => {
+        this._cricketTimer = null;
+        if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.vols.crickets <= 0.005) return;
+
+        const now = this.ctx.currentTime;
+        const baseFreq = (Math.random() < 0.5 ? 4080 : 4340) + (Math.random() - 0.5) * 90;
+        const pulses = 3 + (Math.random() < 0.4 ? 1 : 0);
+        const pan = (Math.random() * 2 - 1) * 0.68;
+        const amp = (0.0042 + Math.random() * 0.0028) * this.vols.crickets;
+
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(baseFreq, now);
+
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 4700;
+
+        const env = this.ctx.createGain();
+        env.gain.setValueAtTime(0.0001, now);
+
+        let t = now;
+        for (let p = 0; p < pulses; p += 1) {
+          env.gain.linearRampToValueAtTime(amp, t + 0.008);
+          env.gain.linearRampToValueAtTime(0.0001, t + 0.036);
+          t += 0.052;
+        }
+
+        osc.connect(lp);
+        lp.connect(env);
+        this._connectPanned(env, pan, this.masterGain);
+        osc.start(now);
+        osc.stop(t + 0.03);
+
+        scheduleChirp(false);
+      }, waitMs);
+    };
+    scheduleChirp(true);
+  }
+
+  _fadeAndStopHandle(handle) {
+    if (!handle || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    try {
+      handle.gain.gain.cancelScheduledValues(now);
+      handle.gain.gain.setTargetAtTime(0.0001, now, 0.05);
+    } catch (_) {}
+    setTimeout(() => {
+      for (const s of handle.sources) {
+        try { s.stop(); } catch (_) {}
+        try { s.disconnect(); } catch (_) {}
+      }
+      try { handle.gain.disconnect(); } catch (_) {}
+    }, 220);
+  }
+
+  _syncAllChannels() {
+    this._syncAirChannel();
+    this._syncRainChannel();
+    this._syncFireChannel();
+    this._syncThunderChannel();
+    this._syncCricketsChannel();
+  }
+
   setEnabled(on) {
     this.enabled = !!on;
-    if (this.suspendTimer) {
-      clearTimeout(this.suspendTimer);
-      this.suspendTimer = null;
+    if (this._suspendTimer) {
+      clearTimeout(this._suspendTimer);
+      this._suspendTimer = null;
     }
 
     if (this.enabled) {
@@ -877,15 +1198,15 @@ class SoundscapeEngine {
       }
       const now = this.ctx.currentTime;
       this.masterGain.gain.cancelScheduledValues(now);
-      this.masterGain.gain.setTargetAtTime(1.0, now, 0.28);
-      this._syncRainDrops();
+      this.masterGain.gain.setTargetAtTime(1.0, now, 0.25);
+      this._syncAllChannels();
     } else if (this.ctx && this.masterGain) {
       const now = this.ctx.currentTime;
       this.masterGain.gain.cancelScheduledValues(now);
       this.masterGain.gain.setTargetAtTime(0.0001, now, 0.12);
-      this._stopRainDrops();
-      this.suspendTimer = setTimeout(() => {
-        this.suspendTimer = null;
+      this._syncAllChannels();
+      this._suspendTimer = setTimeout(() => {
+        this._suspendTimer = null;
         if (!this.enabled && this.ctx && this.ctx.state === 'running') {
           this.ctx.suspend().catch(() => {});
         }
@@ -894,66 +1215,16 @@ class SoundscapeEngine {
     return this.enabled;
   }
 
-  _syncRainDrops() {
-    if (!this.enabled || this.volRain <= 0.02) {
-      this._stopRainDrops();
-      return;
-    }
-    if (this.rainDropTimer) return;
-    // Soft bandpass-filtered noise-burst ticks mimic distant rain on leaves/glass
-    this.rainDropTimer = setInterval(() => {
-      if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.volRain <= 0.02 || !this.dropNoiseBuf) return;
-      if (Math.random() > 0.62) return;
-
-      const now = this.ctx.currentTime;
-      const src = this.ctx.createBufferSource();
-      src.buffer = this.dropNoiseBuf;
-      const offset = Math.random() * 0.32;
-
-      const bp = this.ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.value = 1800 + Math.random() * 2800;
-      bp.Q.value = 3.2 + Math.random() * 2.5;
-
-      const env = this.ctx.createGain();
-      const dur = 0.016 + Math.random() * 0.018;
-      const peak = (0.012 + Math.random() * 0.014) * this.volRain;
-      env.gain.setValueAtTime(0.0001, now);
-      env.gain.linearRampToValueAtTime(peak, now + 0.0025);
-      env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-
-      src.connect(bp);
-      bp.connect(env);
-      if (typeof this.ctx.createStereoPanner === 'function') {
-        const pan = this.ctx.createStereoPanner();
-        pan.pan.value = (Math.random() * 2 - 1) * 0.72;
-        env.connect(pan);
-        pan.connect(this.masterGain);
-      } else {
-        env.connect(this.masterGain);
+  setVolumes(map) {
+    if (!map) return;
+    for (const k of ['air', 'rain', 'thunder', 'fire', 'crickets', 'chimes']) {
+      if (map[k] != null) {
+        this.vols[k] = clamp(Number(map[k]), 0, 100) / 100;
       }
-
-      src.start(now, offset, dur + 0.01);
-    }, 340);
-  }
-
-  _stopRainDrops() {
-    if (this.rainDropTimer) {
-      clearInterval(this.rainDropTimer);
-      this.rainDropTimer = null;
     }
-  }
-
-  setVolumes(airPct, rainPct, chimesPct) {
-    this.volAir = clamp(airPct, 0, 100) / 100;
-    this.volRain = clamp(rainPct, 0, 100) / 100;
-    this.volChimes = clamp(chimesPct, 0, 100) / 100;
     if (this.ctx) {
-      const now = this.ctx.currentTime;
-      if (this.airGain) this.airGain.gain.setTargetAtTime(this.volAir * 0.26, now, 0.16);
-      if (this.rainGain) this.rainGain.gain.setTargetAtTime(this.volRain * 0.13, now, 0.16);
+      this._syncAllChannels();
     }
-    this._syncRainDrops();
   }
 
   _playBellVoice(freq, amp, decaySec, panVal, harmonicRatio) {
@@ -986,15 +1257,7 @@ class SoundscapeEngine {
     osc2.connect(g2);
     g1.connect(out);
     g2.connect(out);
-
-    if (typeof this.ctx.createStereoPanner === 'function') {
-      const pan = this.ctx.createStereoPanner();
-      pan.pan.value = clamp(panVal || 0, -0.75, 0.75);
-      out.connect(pan);
-      pan.connect(this.chimeBus);
-    } else {
-      out.connect(this.chimeBus);
-    }
+    this._connectPanned(out, clamp(panVal || 0, -0.75, 0.75), this.chimeBus);
 
     osc1.start(now);
     osc2.start(now);
@@ -1003,7 +1266,7 @@ class SoundscapeEngine {
   }
 
   playStellarChime(nx, isCompanion) {
-    if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.volChimes <= 0.01) return;
+    if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.vols.chimes <= 0.01) return;
     const nowMs = Date.now();
     const minGap = isCompanion ? 1800 : 4800;
     if (nowMs - this.lastChimeAt < minGap) return;
@@ -1014,15 +1277,14 @@ class SoundscapeEngine {
       : Math.floor(Math.random() * this.scale.length);
     const freq = this.scale[idx % this.scale.length];
     const panVal = typeof nx === 'number' ? (nx * 2 - 1) * 0.62 : (Math.random() * 2 - 1) * 0.5;
-    const amp = (isCompanion ? 0.032 : 0.024) * this.volChimes;
+    const amp = (isCompanion ? 0.032 : 0.024) * this.vols.chimes;
     this._playBellVoice(freq, amp, isCompanion ? 3.1 : 2.6, panVal, isCompanion ? 1.5 : 2.0);
   }
 
   playAnchorCue(lit) {
     if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
-    const level = Math.max(0.18, this.volChimes) * 0.032;
+    const level = Math.max(0.18, this.vols.chimes) * 0.032;
     if (lit) {
-      // Ascending open D-major9 bloom: D3 -> A3 -> F#4
       this._playBellVoice(146.83, level * 0.9, 2.8, -0.15, 2.0);
       setTimeout(() => {
         if (this.enabled && this.ctx && this.ctx.state === 'running') {
@@ -1035,7 +1297,6 @@ class SoundscapeEngine {
         }
       }, 240);
     } else {
-      // Gentle grounded rest: A3 -> D3
       this._playBellVoice(220.0, level * 0.72, 2.1, 0.1, 2.0);
       setTimeout(() => {
         if (this.enabled && this.ctx && this.ctx.state === 'running') {
@@ -1046,10 +1307,10 @@ class SoundscapeEngine {
   }
 
   playSkyRipple(nx) {
-    if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.volChimes <= 0.01) return;
+    if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || this.vols.chimes <= 0.01) return;
     const freq = this.scale[2 + Math.floor(Math.random() * 6)];
     const panVal = typeof nx === 'number' ? (nx * 2 - 1) * 0.65 : 0;
-    this._playBellVoice(freq, 0.016 * this.volChimes, 1.9, panVal, 3.0);
+    this._playBellVoice(freq, 0.016 * this.vols.chimes, 1.9, panVal, 3.0);
   }
 }
 
@@ -4083,7 +4344,7 @@ class AnalyticsView {
           <span class="session-time">${formatTimeHM(s.start)} — ${s.active ? 'Lit now' : formatTimeHM(s.end)}</span>
           <span class="session-meta">
             <span class="session-dur">${formatDuration(s.duration)}</span>
-            ${s.active ? '' : `<button type="button" class="btn-del" data-del-id="${escapeHtml(s.id)}" title="Delete session">&times;</button>`}
+            ${s.active ? '' : `<button type="button" class="btn-del" data-del-id="${escapeHtml(s.id)}" title="Delete session" aria-label="Delete session"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 4.5l7 7m0-7l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>`}
           </span>
         </div>
       `).join('');
@@ -4809,7 +5070,7 @@ function initApp() {
       const active = settings.source === id ? 'active' : '';
       return `
         <button type="button" class="source-card ${active}" data-source-id="${id}">
-          <span class="source-dot" style="background:${s.color};color:${s.color}"></span>
+          <span class="source-card-dot-wrap"><span class="source-dot" style="background:${s.color};color:${s.color}"></span></span>
           <div>
             <div class="source-card-title">
               <span>${escapeHtml(s.name)}</span>
@@ -4887,7 +5148,18 @@ function initApp() {
     showToast('Custom library endpoint updated');
   });
 
-  /* -- Soundscape Controls -- */
+  /* -- 6-Channel Curated Soundscape Controls & Presets -- */
+  const SOUND_CHANNELS = [
+    { key: 'air', setting: 'volAir', sliderId: 'vol-air', valId: 'val-air', fallback: 40 },
+    { key: 'rain', setting: 'volRain', sliderId: 'vol-rain', valId: 'val-rain', fallback: 45 },
+    { key: 'thunder', setting: 'volThunder', sliderId: 'vol-thunder', valId: 'val-thunder', fallback: 30 },
+    { key: 'fire', setting: 'volFire', sliderId: 'vol-fire', valId: 'val-fire', fallback: 55 },
+    { key: 'crickets', setting: 'volCrickets', sliderId: 'vol-crickets', valId: 'val-crickets', fallback: 40 },
+    { key: 'chimes', setting: 'volChimes', sliderId: 'vol-chimes', valId: 'val-chimes', fallback: 25 }
+  ];
+  const lastNonZeroVol = {};
+  const soundPresetTabs = document.getElementById('sound-preset-tabs');
+
   function syncSoundUI(enabled) {
     btnSound.classList.toggle('active', enabled);
     btnSound.setAttribute('aria-pressed', String(enabled));
@@ -4907,32 +5179,74 @@ function initApp() {
   btnSound.addEventListener('click', toggleSound);
   btnSoundDrawer.addEventListener('click', toggleSound);
 
-  const volAirEl = document.getElementById('vol-air');
-  const volRainEl = document.getElementById('vol-rain');
-  const volChimesEl = document.getElementById('vol-chimes');
-  const valAirEl = document.getElementById('val-air');
-  const valRainEl = document.getElementById('val-rain');
-  const valChimesEl = document.getElementById('val-chimes');
-
   function syncSliders() {
-    volAirEl.value = settings.volAir;
-    volRainEl.value = settings.volRain;
-    volChimesEl.value = settings.volChimes;
-    valAirEl.textContent = `${settings.volAir}%`;
-    valRainEl.textContent = `${settings.volRain}%`;
-    valChimesEl.textContent = `${settings.volChimes}%`;
-    sound.setVolumes(settings.volAir, settings.volRain, settings.volChimes);
+    const map = {};
+    for (const ch of SOUND_CHANNELS) {
+      const val = clamp(Number(settings[ch.setting] || 0), 0, 100);
+      if (val > 0) lastNonZeroVol[ch.key] = val;
+      map[ch.key] = val;
+      const sl = document.getElementById(ch.sliderId);
+      const vl = document.getElementById(ch.valId);
+      const row = document.querySelector(`.sound-channel[data-channel="${ch.key}"]`);
+      if (sl) sl.value = val;
+      if (vl) vl.textContent = `${val}%`;
+      if (row) row.classList.toggle('active', val > 0);
+    }
+    sound.setVolumes(map);
+
+    if (soundPresetTabs) {
+      soundPresetTabs.querySelectorAll('[data-sound-preset]').forEach((btn) => {
+        const p = SOUND_PRESETS[btn.dataset.soundPreset];
+        const matches = p && SOUND_CHANNELS.every((ch) => Number(settings[ch.setting] || 0) === p[ch.key]);
+        btn.classList.toggle('active', Boolean(matches));
+      });
+    }
   }
 
-  [volAirEl, volRainEl, volChimesEl].forEach((el) => {
-    el.addEventListener('input', () => {
-      settings.volAir = Number(volAirEl.value);
-      settings.volRain = Number(volRainEl.value);
-      settings.volChimes = Number(volChimesEl.value);
+  for (const ch of SOUND_CHANNELS) {
+    const sl = document.getElementById(ch.sliderId);
+    if (sl) {
+      sl.addEventListener('input', () => {
+        settings[ch.setting] = clamp(Number(sl.value), 0, 100);
+        saveSettings(settings);
+        syncSliders();
+      });
+    }
+    const tog = document.querySelector(`[data-toggle-channel="${ch.key}"]`);
+    if (tog) {
+      tog.addEventListener('click', () => {
+        const cur = Number(settings[ch.setting] || 0);
+        settings[ch.setting] = cur > 0 ? 0 : (lastNonZeroVol[ch.key] || ch.fallback);
+        if (settings[ch.setting] > 0 && !sound.enabled) {
+          const next = sound.setEnabled(true);
+          settings.soundEnabled = next;
+          syncSoundUI(next);
+        }
+        saveSettings(settings);
+        syncSliders();
+      });
+    }
+  }
+
+  if (soundPresetTabs) {
+    soundPresetTabs.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-sound-preset]');
+      if (!btn) return;
+      const preset = SOUND_PRESETS[btn.dataset.soundPreset];
+      if (!preset) return;
+      for (const ch of SOUND_CHANNELS) {
+        settings[ch.setting] = preset[ch.key];
+      }
+      if (!sound.enabled) {
+        const next = sound.setEnabled(true);
+        settings.soundEnabled = next;
+        syncSoundUI(next);
+      }
       saveSettings(settings);
       syncSliders();
+      showToast(`Soundscape · ${btn.textContent.trim()}`);
     });
-  });
+  }
 
   /* -- Sky & Presence Toggles -- */
   const optFilaments = document.getElementById('opt-filaments');
@@ -5180,6 +5494,8 @@ function initApp() {
 
   let installDismissed = false;
 
+  const pwaActionsBox = document.querySelector('#pwa-status-box .pwa-actions');
+
   function refreshPwaUI() {
     const pwaState = window.__qsPwa || {};
     const hasPrompt = Boolean(pwaState.promptEvent);
@@ -5190,11 +5506,18 @@ function initApp() {
     btnCopyServeCmd.classList.add('hidden');
     pwaBadge.classList.add('hidden');
 
+    const syncActionsContainer = () => {
+      if (!pwaActionsBox) return;
+      const anyVisible = !btnInstallDrawer.classList.contains('hidden') || !btnCopyServeCmd.classList.contains('hidden');
+      pwaActionsBox.classList.toggle('hidden', !anyVisible);
+    };
+
     if (installed) {
       pwaStatusText.textContent = 'Running as an installed Quiet Sky app.';
       pwaBadge.textContent = 'Installed';
       pwaBadge.classList.remove('hidden');
       pwaHintText.classList.add('hidden');
+      syncActionsContainer();
       return;
     }
 
@@ -5203,6 +5526,7 @@ function initApp() {
       pwaHintText.textContent = 'Browsers disable PWA installation on file:// URLs. Run "python3 -m http.server 8080" in this folder and open http://localhost:8080.';
       pwaHintText.classList.remove('hidden');
       btnCopyServeCmd.classList.remove('hidden');
+      syncActionsContainer();
       return;
     }
 
@@ -5212,6 +5536,7 @@ function initApp() {
       pwaBadge.classList.remove('hidden');
       pwaHintText.textContent = 'Installs offline with its own standalone observatory window.';
       pwaHintText.classList.remove('hidden');
+      syncActionsContainer();
       return;
     }
 
@@ -5219,6 +5544,7 @@ function initApp() {
       pwaStatusText.textContent = 'Installable on iOS / iPadOS.';
       pwaHintText.textContent = 'Tap the Share button in Safari, then choose "Add to Home Screen".';
       pwaHintText.classList.remove('hidden');
+      syncActionsContainer();
       return;
     }
 
@@ -5226,6 +5552,7 @@ function initApp() {
       pwaStatusText.textContent = 'Installable on macOS Safari.';
       pwaHintText.textContent = 'Choose File → "Add to Dock…" in Safari to launch Quiet Sky in its own window.';
       pwaHintText.classList.remove('hidden');
+      syncActionsContainer();
       return;
     }
 
@@ -5233,12 +5560,14 @@ function initApp() {
       pwaStatusText.textContent = 'Install prompt dismissed.';
       pwaHintText.textContent = 'You can still install anytime using the Install icon in your browser address bar or Menu → Install Quiet Sky.';
       pwaHintText.classList.remove('hidden');
+      syncActionsContainer();
       return;
     }
 
     pwaStatusText.textContent = 'PWA offline cache & manifest active.';
     pwaHintText.textContent = 'Click the Install icon in the browser address bar (or Menu → Cast, save, and share → Install page as app).';
     pwaHintText.classList.remove('hidden');
+    syncActionsContainer();
   }
 
   async function triggerInstall() {
