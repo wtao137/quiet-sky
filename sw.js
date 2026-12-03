@@ -1,5 +1,5 @@
-/* Quiet Sky — Progressive Web App Service Worker */
-const CACHE_NAME = 'quiet-sky-shell-v1';
+/* Quiet Sky — Progressive Web App Service Worker (v3 Eco) */
+const CACHE_NAME = 'quiet-sky-shell-v3';
 const APP_SHELL = [
   './',
   './index.html',
@@ -40,12 +40,12 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
 
-  // Never intercept cross-origin live APIs, SSE streams, or JSONP calls
+  // Never intercept cross-origin live APIs, SSE streams, JSONP, or WebSockets
   if (url.origin !== self.location.origin) {
     return;
   }
 
-  // Navigation requests: network-first with cached shell fallback
+  // Navigation requests: network-first with cached app-shell fallback
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req)

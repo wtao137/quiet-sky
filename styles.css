@@ -2,8 +2,8 @@
 :root {
   --bg-void: #050814;
   --bg-sky: #070b1a;
-  --surface: rgba(11, 16, 34, 0.78);
-  --surface-strong: rgba(13, 19, 40, 0.92);
+  --surface: rgba(10, 15, 32, 0.88);
+  --surface-strong: rgba(11, 16, 34, 0.96);
   --surface-card: rgba(255, 255, 255, 0.032);
   --border: rgba(196, 214, 255, 0.12);
   --border-strong: rgba(196, 214, 255, 0.22);
@@ -128,8 +128,6 @@ body.ui-idle .hud-bottom:hover {
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--surface);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   color: var(--text-main);
   font-size: 13px;
   letter-spacing: 0.01em;
@@ -185,8 +183,6 @@ body.ui-idle .hud-bottom:hover {
   border-radius: 15px;
   border: 1px solid var(--border-strong);
   background: var(--surface-strong);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
   box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55);
   z-index: 40;
 }
@@ -255,8 +251,6 @@ body.ui-idle .hud-bottom:hover {
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--surface);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   color: var(--text-soft);
   display: inline-flex;
   align-items: center;
@@ -298,9 +292,7 @@ body.ui-idle .hud-bottom:hover {
   padding: 11px 22px;
   border-radius: 999px;
   border: 1px solid rgba(220, 231, 255, 0.2);
-  background: rgba(11, 16, 36, 0.74);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: rgba(10, 15, 34, 0.86);
   color: var(--text-main);
   font-size: 14px;
   font-weight: 500;
@@ -327,7 +319,7 @@ body.ui-idle .hud-bottom:hover {
 
 .anchor-btn.lit {
   border-color: rgba(245, 211, 147, 0.42);
-  background: rgba(26, 22, 18, 0.56);
+  background: rgba(24, 20, 16, 0.82);
   color: #fff4d8;
   box-shadow: 0 0 28px rgba(245, 211, 147, 0.16);
 }
@@ -361,7 +353,6 @@ body.ui-idle .hud-bottom:hover {
   border-radius: 999px;
   border: 1px solid var(--border-strong);
   background: var(--surface-strong);
-  backdrop-filter: blur(16px);
   color: var(--text-main);
   font-size: 12.5px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
@@ -372,9 +363,7 @@ body.ui-idle .hud-bottom:hover {
   position: fixed;
   inset: 0;
   z-index: 35;
-  background: rgba(3, 5, 14, 0.62);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background: rgba(3, 5, 14, 0.76);
 }
 
 .drawer {
@@ -386,8 +375,6 @@ body.ui-idle .hud-bottom:hover {
   z-index: 45;
   background: var(--surface-strong);
   border-left: 1px solid var(--border);
-  backdrop-filter: blur(26px);
-  -webkit-backdrop-filter: blur(26px);
   display: flex;
   flex-direction: column;
   box-shadow: -20px 0 60px rgba(0, 0, 0, 0.55);
@@ -756,8 +743,6 @@ kbd {
   border-radius: var(--radius-lg);
   border: 1px solid var(--border-strong);
   background: var(--surface-strong);
-  backdrop-filter: blur(28px);
-  -webkit-backdrop-filter: blur(28px);
   box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
   display: flex;
   flex-direction: column;
@@ -1184,4 +1169,160 @@ kbd {
     min-height: 44px;
     padding: 5px;
   }
+}
+
+
+/* Companion Sky Badge & Settings Controls */
+.companion-pill-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 206, 160, 0.36);
+  background: rgba(255, 198, 152, 0.12);
+  color: #ffdfb8;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.companion-panel {
+  padding: 12px 13px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface-card);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.compact-toggle {
+  padding: 0;
+  border-bottom: none;
+}
+
+.companion-status-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(5, 8, 20, 0.45);
+  border: 1px solid rgba(196, 214, 255, 0.08);
+  font-size: 12px;
+  color: var(--text-soft);
+}
+
+.status-ring-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(196, 214, 255, 0.45);
+  background: transparent;
+  flex-shrink: 0;
+}
+
+.status-ring-dot.online {
+  border-color: #ffce9e;
+  background: rgba(255, 214, 168, 0.85);
+  box-shadow: 0 0 8px rgba(255, 206, 158, 0.65);
+}
+
+.status-ring-dot.paused {
+  border-color: rgba(186, 200, 236, 0.45);
+  background: rgba(186, 200, 236, 0.2);
+}
+
+.companion-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend-swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  display: inline-block;
+  position: relative;
+}
+
+.swatch-source {
+  background: radial-gradient(circle, #ffffff 15%, #a8d1ff 55%, transparent 100%);
+}
+
+.swatch-peer-lit {
+  background: radial-gradient(circle, #fff8eb 22%, #ffbe88 65%, transparent 100%);
+  box-shadow: 0 0 0 1.5px rgba(255, 206, 158, 0.7);
+}
+
+.swatch-peer-rest {
+  background: radial-gradient(circle, #eef3ff 20%, #b9c6ea 65%, transparent 100%);
+  box-shadow: 0 0 0 1px rgba(204, 216, 248, 0.4);
+}
+
+.companion-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(196, 214, 255, 0.08);
+}
+
+.inline-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.inline-field .text-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.select-input {
+  appearance: auto;
+  cursor: pointer;
+}
+
+.custom-broker-wrap {
+  display: flex;
+  gap: 6px;
+}
+
+.custom-broker-wrap .text-input {
+  flex: 1;
+}
+
+.pwa-hint-text {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  line-height: 1.45;
+}
+
+/* Eco Performance Row & Containment */
+.perf-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 12px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid rgba(196, 214, 255, 0.08);
+}
+
+.hud-top, .hud-bottom {
+  contain: layout style;
+}
+
+.drawer, .modal {
+  contain: layout style paint;
 }

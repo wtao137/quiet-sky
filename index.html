@@ -4,9 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Quiet Sky — Nocturnal Focus Observatory</title>
-  <meta name="description" content="A serene nocturnal focus observatory illuminated by live global human presence. No timers, no tasks — simply doing." />
+  <meta name="description" content="A serene nocturnal focus observatory illuminated by live global human presence and quiet companions. No timers, no tasks — simply doing." />
   <meta name="theme-color" content="#070b1a" />
   <meta name="color-scheme" content="dark" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Quiet Sky" />
@@ -30,6 +31,7 @@
       <button type="button" class="pill source-pill" id="source-pill" aria-haspopup="listbox" aria-expanded="false" title="Switch presence source">
         <span class="source-dot" id="source-dot"></span>
         <span class="source-text" id="source-text">Tuning · Auto Constellation</span>
+        <span class="companion-pill-badge hidden" id="companion-pill-badge" title="Other Quiet Sky users sharing this sky"></span>
         <svg class="chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <path d="M4.5 6.25L8 9.75L11.5 6.25" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
@@ -102,14 +104,62 @@
     <div class="drawer-header">
       <div>
         <h2 id="settings-title">Observatory</h2>
-        <p class="drawer-sub">Atmosphere, presence &amp; acoustics</p>
+        <p class="drawer-sub">Atmosphere, live companions &amp; acoustics</p>
       </div>
       <button type="button" class="close-btn" id="btn-close-settings" aria-label="Close settings">&times;</button>
     </div>
 
     <div class="drawer-body">
+      <!-- Live Quiet Sky Companions (Zero-Account WebSocket MQTT) -->
       <section class="settings-section">
-        <h3>Presence Source</h3>
+        <h3>Live Companions (WebSocket · No Account)</h3>
+        <div class="companion-panel">
+          <label class="toggle-row compact-toggle">
+            <div>
+              <div class="toggle-title">Share Sky with Peers</div>
+              <div class="toggle-desc">Other Quiet Sky users appear as ringed rose-champagne stars when network quality is good</div>
+            </div>
+            <input type="checkbox" id="opt-companions" class="switch" />
+          </label>
+
+          <div class="companion-status-row">
+            <span class="status-ring-dot" id="companion-status-dot"></span>
+            <span class="companion-status-text" id="companion-status-text">Initializing…</span>
+          </div>
+
+          <div class="companion-legend">
+            <span class="legend-item"><span class="legend-swatch swatch-source"></span>Global source stars</span>
+            <span class="legend-item"><span class="legend-swatch swatch-peer-lit"></span>Companion lit</span>
+            <span class="legend-item"><span class="legend-swatch swatch-peer-rest"></span>Companion resting</span>
+          </div>
+
+          <div class="companion-controls" id="companion-controls">
+            <label class="field-label" for="peer-room-input">Sky Room (blank = Global Sky)</label>
+            <div class="inline-field">
+              <input type="text" id="peer-room-input" class="text-input" placeholder="global" maxlength="48" autocomplete="off" />
+              <button type="button" class="btn-secondary" id="btn-apply-room">Join</button>
+              <button type="button" class="btn-chip" id="btn-copy-room" title="Copy shareable room link">Copy Link</button>
+            </div>
+            <p class="field-hint">Room names are SHA-256 hashed locally before connecting. Zero accounts, names, or chat.</p>
+
+            <label class="field-label" for="peer-broker-select">WebSocket Relay (MQTT over WSS)</label>
+            <select id="peer-broker-select" class="text-input select-input">
+              <option value="auto">Auto Failover (EMQX → HiveMQ)</option>
+              <option value="emqx">EMQX Public WSS (China-friendly)</option>
+              <option value="hivemq">HiveMQ Public WSS</option>
+              <option value="custom">Custom MQTT WSS URL</option>
+            </select>
+
+            <div class="custom-broker-wrap hidden" id="custom-broker-wrap">
+              <input type="url" id="peer-custom-broker" class="text-input" placeholder="wss://your-broker.example:8084/mqtt" autocomplete="off" />
+              <button type="button" class="btn-secondary" id="btn-apply-broker">Reconnect</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <h3>Background Presence Source</h3>
         <div class="source-cards" id="settings-source-list"></div>
 
         <!-- Custom Library URL config -->
@@ -123,16 +173,26 @@
           <div class="custom-actions">
             <button type="button" class="btn-secondary" id="btn-apply-custom">Connect Endpoint</button>
           </div>
-          <p class="field-hint">Works with any public CORS-enabled library JSON feed or a personal Cloudflare Worker proxy.</p>
+          <p class="field-hint">Works with any public CORS-enabled library JSON feed or a personal proxy.</p>
         </div>
       </section>
 
       <section class="settings-section">
         <h3>Sky &amp; Presence</h3>
+        <div class="perf-row">
+          <label class="field-label" for="opt-perf-mode">Performance Profile</label>
+          <select id="opt-perf-mode" class="text-input select-input">
+            <option value="eco">Eco — 20 FPS, 1× DPR (Lowest CPU &amp; RAM)</option>
+            <option value="balanced">Balanced — 30 FPS, 1.5× DPR</option>
+            <option value="smooth">Smooth — 60 FPS, 2× DPR</option>
+          </select>
+          <p class="field-hint">Eco pauses rendering completely when hidden (unless PiP is open) and uses pre-cached sprites.</p>
+        </div>
+
         <label class="toggle-row">
           <div>
             <div class="toggle-title">Constellation Filaments</div>
-            <div class="toggle-desc">Ultra-faint threads linking nearby active stars</div>
+            <div class="toggle-desc">Ultra-faint threads linking nearby background source stars</div>
           </div>
           <input type="checkbox" id="opt-filaments" class="switch" />
         </label>
@@ -189,6 +249,7 @@
         <h3>App Installation (PWA)</h3>
         <div class="pwa-box" id="pwa-status-box">
           <p class="pwa-status-text" id="pwa-status-text">Checking installability…</p>
+          <p class="pwa-hint-text hidden" id="pwa-hint-text"></p>
           <button type="button" class="btn-primary hidden" id="btn-install-drawer">Install Quiet Sky</button>
         </div>
       </section>
