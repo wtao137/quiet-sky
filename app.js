@@ -3033,22 +3033,44 @@ class StarfieldRenderer {
   }
 
   resize() {
-    this.width = Math.max(1, window.innerWidth);
-    this.height = Math.max(1, window.innerHeight);
+    const nextW = Math.max(1, window.innerWidth);
+    const nextH = Math.max(1, window.innerHeight);
     const rawDpr = window.devicePixelRatio || 1;
     // Static backdrop paints once on resize: keep up to 2x crispness at 0 runtime cost
     const staticDpr = Math.min(2, rawDpr);
     // Live glowing starfield: cap at 1.25x on 4K/ultrawide (>2M px), 1.5x otherwise
-    const maxLiveDpr = (this.width * this.height > 2000000) ? 1.25 : 1.5;
-    this.dpr = Math.min(maxLiveDpr, rawDpr);
+    const maxLiveDpr = (nextW * nextH > 2000000) ? 1.25 : 1.5;
+    const nextDpr = Math.min(maxLiveDpr, rawDpr);
 
-    this.staticCanvas.width = Math.max(1, Math.floor(this.width * staticDpr));
-    this.staticCanvas.height = Math.max(1, Math.floor(this.height * staticDpr));
+    const nextStaticW = Math.max(1, Math.floor(nextW * staticDpr));
+    const nextStaticH = Math.max(1, Math.floor(nextH * staticDpr));
+    const nextLiveW = Math.max(1, Math.floor(nextW * nextDpr));
+    const nextLiveH = Math.max(1, Math.floor(nextH * nextDpr));
+
+    // Avoid clearing WebGL/2D buffers if backing pixel dimensions did not change
+    if (
+      this.width === nextW
+      && this.height === nextH
+      && this.dpr === nextDpr
+      && this.staticCanvas.width === nextStaticW
+      && this.staticCanvas.height === nextStaticH
+      && this.canvas.width === nextLiveW
+      && this.canvas.height === nextLiveH
+    ) {
+      return;
+    }
+
+    this.width = nextW;
+    this.height = nextH;
+    this.dpr = nextDpr;
+
+    this.staticCanvas.width = nextStaticW;
+    this.staticCanvas.height = nextStaticH;
     this.staticCtx.setTransform(staticDpr, 0, 0, staticDpr, 0, 0);
     this._renderStaticLayer();
 
-    this.canvas.width = Math.max(1, Math.floor(this.width * this.dpr));
-    this.canvas.height = Math.max(1, Math.floor(this.height * this.dpr));
+    this.canvas.width = nextLiveW;
+    this.canvas.height = nextLiveH;
     this._glLineResDirty = true;
     this._glQuadResDirty = true;
 
@@ -5529,7 +5551,8 @@ function initApp() {
   });
 
   let lastHoverCheck = 0;
-  canvas.addEventListener('mousemove', (e) => {
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.pointerType && e.pointerType !== 'mouse') return;
     resetIdleFade();
     const now = performance.now();
     if (now - lastHoverCheck < 55) return;
@@ -5549,7 +5572,7 @@ function initApp() {
     }
   }, { passive: true });
 
-  canvas.addEventListener('mouseleave', hideStarWhisper);
+  canvas.addEventListener('pointerleave', hideStarWhisper);
 
   window.addEventListener('touchstart', resetIdleFade, { passive: true });
   window.addEventListener('resize', () => {
